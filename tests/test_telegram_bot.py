@@ -1,0 +1,259 @@
+"""Tests for the Telegram command bot (:mod:`telegram_bot`).
+
+Two things matter here and both are security properties rather than features:
+
+* a message can only name a preset plus bounded numbers --- there is no path from
+  chat text to an arbitrary argument, a path, or a shell;
+* a chat that is not on the allow-list gets silence, not an error message that
+  tells it what the bot does.
+
+The launch supervisor is tested with an injected launcher, so no Colab quota is
+spent and no network is touched.  Everything else is pure parsing and formatting.
+"""
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from SCRIPTS import telegram_bot as tb
+
+
+class TempState(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.registry = tb.Registry(self.tmp / "runs.json")
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+
+class TestParseLaunch(unittest.TestCase):
+    def test_positional_order(self):
+        spec = tb.parse_launch(["paperGPU", "A100", "float64", "90", "3"])
+        self.assertEqual((spec.preset, spec.gpu, spec.dtype, spec.budget,
+                          spec.n_starts),
+                         ("paperGPU", "A100", "float64", 90, 3))
+
+    def test_key_value_form_matches_positional(self):
+        a = tb.parse_launch(["paperGPU", "A100", "float64", "90", "3"])
+        b = tb.parse_launch(["preset=paperGPU", "gpu=a100", "dtype=float64",
+                             "budget=90", "n_starts=3"])
+        self.assertEqual(tb.build_command(a), tb.build_command(b))
+
+    def test_defaults(self):
+        spec = tb.parse_launch(["smoke"])
+        self.assertEqual(spec.gpu, "T4")
+        self.assertEqual(spec.resolved_dtype(), "float32",
+                         "T4 defaults to float32, A100 to float64")
+        self.assertEqual(spec.budget, 90)
+        self.assertEqual(spec.n_starts, 3)
+
+    def test_a100_defaults_to_float64(self):
+        self.assertEqual(tb.parse_launch(["paperGPU", "A100"]).resolved_dtype(),
+                         "float64")
+
+    def test_rejections(self):
+        bad = [
+            ["paperGPU_turbo"],                      # unknown preset
+            ["paperGPU", "V100"],                    # unknown card
+            ["paperGPU", "T4", "float16"],           # unknown dtype
+            ["paperGPU", "T4", "float32", "5"],      # budget below the range
+            ["paperGPU", "T4", "float32", "900"],    # budget above the range
+            ["paperGPU", "T4", "float32", "90", "9"],   # too many starts
+            ["paperGPU", "T4", "float32", "90", "0"],   # no starts
+            ["paperGPU", "A100", "float32", "90", "3; rm -rf /"],
+            ["paperGPU", "shift=4"],                 # unknown option
+            ["paperGPU", "T4", "float32", "90", "3", "extra"],
+        ]
+        for args in bad:
+            with self.subTest(args=args), self.assertRaises(tb.UsageError):
+                tb.parse_launch(args)
+
+    def test_no_argument_reaches_a_shell(self):
+        """The argv is a list and every element comes from a whitelist or int()."""
+        spec = tb.parse_launch(["paperGPU", "A100", "float64", "90", "3",
+                                "label=my-run_1"])
+        argv = tb.build_command(spec)
+        self.assertIsInstance(argv, list)
+        self.assertIn("--preset", argv)
+        self.assertEqual(argv[argv.index("--preset") + 1], "paperGPU")
+        self.assertNotIn(";", " ".join(argv))
+        self.assertEqual(argv[argv.index("--keep")], "--keep")
+
+    def test_label_is_sanitised(self):
+        self.assertEqual(tb.safe_label("../../etc/passwd"), "....etcpasswd")
+        self.assertEqual(tb.safe_label("a b;c|d"), "abcd")
+        self.assertEqual(tb.safe_label(""), "run")
+
+    def test_config_is_per_card(self):
+        """Concurrent runs clobber one another if they share a session file."""
+        t4 = tb.build_command(tb.parse_launch(["smoke", "T4"]))
+        a100 = tb.build_command(tb.parse_launch(["smoke", "A100"]))
+        self.assertIn("colab_t4.json", " ".join(t4))
+        self.assertIn("colab_a100.json", " ".join(a100))
+        self.assertNotEqual(t4[t4.index("--config") + 1],
+                            a100[a100.index("--config") + 1])
+
+
+class TestCommands(TempState):
+    def make_bot(self, allowed=("7",), reply=None):
+        self.sent: list[tuple[str, str]] = []
+        sender = (lambda chat, text: self.sent.append((chat, text)) or True)
+        return tb.Bot("0:test", set(allowed), registry=self.registry,
+                      sender=sender, launcher=lambda argv, cwd: 0,
+                      cwd=self.tmp, pause=0, log_dir=self.tmp)
+
+    def test_help_and_ping(self):
+        bot = self.make_bot()
+        self.assertIn("/launch", bot.command("/help"))
+        self.assertIn("pong", bot.command("/ping"))
+
+    def test_presets_lists_the_whitelist(self):
+        text = self.make_bot().command("/presets")
+        for name in ("paperGPU", "paperGPU_level3", "smoke"):
+            self.assertIn(name, text)
+
+    def test_unknown_command_is_refused_not_executed(self):
+        self.assertIn("not doing that", self.make_bot().command("/sudo reboot"))
+
+    def test_command_with_bot_suffix(self):
+        bot = self.make_bot()
+        self.assertIn("pong", bot.command("/ping@IvanaPasoliniBot"))
+
+    def test_unknown_label(self):
+        self.assertIn("no run called", self.make_bot().command("/status nope"))
+
+    def test_authorisation_is_silence(self):
+        bot = self.make_bot(allowed=("7",))
+        stranger = {"message": {"chat": {"id": 999}, "text": "/launch smoke"}}
+        self.assertIsNone(bot.handle(stranger))
+        self.assertEqual(self.sent, [], "a stranger must get nothing at all")
+        self.assertEqual(bot.registry.runs, {}, "and must start nothing")
+
+    def test_authorised_message_is_answered(self):
+        bot = self.make_bot(allowed=("7",))
+        update = {"message": {"chat": {"id": 7}, "text": "/ping"}}
+        reply = bot.handle(update)
+        self.assertIn("pong", reply)
+        self.assertEqual(self.sent[0][0], "7")
+
+    def test_empty_message_is_ignored(self):
+        bot = self.make_bot()
+        self.assertIsNone(bot.handle({"message": {"chat": {"id": 7}, "text": ""}}))
+        self.assertIsNone(bot.handle({}))
+
+
+class TestLaunchAndSupervise(TempState):
+    def bot_with(self, results, allowed=("7",)):
+        self.calls: list[list[str]] = []
+        self.slept: list[float] = []
+
+        def launcher(argv, cwd):
+            self.calls.append(list(argv))
+            return results[len(self.calls) - 1]
+
+        sent: list[str] = []
+        bot = tb.Bot("0:test", set(allowed), registry=self.registry,
+                     sender=lambda chat, text: sent.append(text) or True,
+                     launcher=launcher, cwd=self.tmp, pause=0.01,
+                     log_dir=self.tmp)
+        bot.sent_log = sent
+        return bot
+
+    def test_launch_registers_the_run_and_reports_the_argv(self):
+        bot = self.bot_with([0])
+        reply = bot.command("/launch smoke T4 float32 30 2 attempts=1")
+        self.assertIn("launched", reply)
+        run = self.registry.get("smoke_T4_float32")
+        self.assertIsNotNone(run)
+        self.assertEqual(run.spec["preset"], "smoke")
+        self.assertEqual(run.spec["budget"], 30)
+        self.assertEqual(run.spec["n_starts"], 2)
+        run.thread.join(timeout=5)
+        self.assertEqual(self.registry.get("smoke_T4_float32").status, "done")
+
+    def test_duplicate_launch_is_refused_while_running(self):
+        bot = self.bot_with([0])
+        self.registry.add(tb.Run(label="smoke_T4_float32",
+                                 spec={"argv": [], "attempts": 1},
+                                 started=0.0, status="running"))
+        self.assertIn("already running", bot.command("/launch smoke T4"))
+
+    def test_supervisor_retries_then_succeeds(self):
+        bot = self.bot_with([1, 1, 0])
+        bot.command("/launch smoke T4 attempts=3")
+        run = self.registry.get("smoke_T4_float32")
+        run.thread.join(timeout=5)
+        self.assertEqual(len(self.calls), 3)
+        self.assertEqual(self.registry.get("smoke_T4_float32").status, "done")
+        self.assertEqual(self.registry.get("smoke_T4_float32").attempt, 3)
+
+    def test_supervisor_gives_up(self):
+        bot = self.bot_with([1, 1])
+        bot.command("/launch smoke T4 attempts=2")
+        run = self.registry.get("smoke_T4_float32")
+        run.thread.join(timeout=5)
+        self.assertEqual(self.registry.get("smoke_T4_float32").status, "gave-up")
+        self.assertTrue(any("gave up" in m for m in bot.sent_log))
+
+    def test_supervisor_survives_a_missing_interpreter(self):
+        def boom(argv, cwd):
+            raise OSError("python not found")
+
+        bot = tb.Bot("0:test", {"7"}, registry=self.registry,
+                     sender=lambda chat, text: True, launcher=boom,
+                     cwd=self.tmp, pause=0, log_dir=self.tmp)
+        bot.command("/launch smoke attempts=2")
+        bot.registry.get("smoke_T4_float32").thread.join(timeout=5)
+        self.assertEqual(self.registry.get("smoke_T4_float32").status, "failed")
+
+
+class TestStatusAndLogs(TempState):
+    def test_tail_missing_file(self):
+        self.assertIn("no log", tb.tail(self.tmp / "nope.log"))
+
+    def test_tail_keeps_the_last_lines(self):
+        path = self.tmp / "x.log"
+        path.write_text("\n".join(f"line {i}" for i in range(50)), encoding="utf-8")
+        body = tb.tail(path, 5)
+        self.assertEqual(len(body.splitlines()), 5)
+        self.assertIn("line 49", body)
+        self.assertNotIn("line 44", body)
+
+    def test_status_report_picks_the_progress_lines(self):
+        path = self.tmp / "run.log"
+        path.write_text(
+            "noise\n"
+            "[3d] calibration: 27.215 s/eval\n"
+            "[3d] budget 5400s -> max_evals 400 -> 66\n"
+            "[3d] q* ...\n", encoding="utf-8")
+        run = tb.Run(label="big", spec={"attempts": 6, "log": str(path)},
+                     started=0.0, status="running", log=str(path))
+        report = tb.status_report(run)
+        self.assertIn("big: running", report)
+        self.assertIn("calibration", report)
+        self.assertNotIn("noise", report)
+
+    def test_runs_summary_lists_each_run(self):
+        self.registry.add(tb.Run(label="a", spec={"attempts": 3}, started=0.0,
+                                 status="done", attempt=2))
+        self.registry.add(tb.Run(label="b", spec={"attempts": 3}, started=0.0,
+                                 status="running", attempt=1))
+        rows = [tb.summarise(r) for r in self.registry.runs.values()]
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(any("a: done" in r for r in rows))
+
+    def test_registry_marks_orphans_interrupted_on_load(self):
+        path = self.tmp / "runs.json"
+        path.write_text(json.dumps({"x": {"spec": {}, "started": 1.0,
+                                          "status": "running", "attempt": 1}}),
+                        encoding="utf-8")
+        reg = tb.Registry(path)
+        self.assertEqual(reg.get("x").status, "interrupted",
+                         "a thread cannot survive a restart")
+
+
+if __name__ == "__main__":
+    unittest.main()

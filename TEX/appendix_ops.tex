@@ -1,0 +1,234 @@
+% Technical appendix: how runs are operated over Telegram.
+% A fragment like the other chapters: no preamble of its own, no \title, no
+% \section{Appendix} -- the assembler emits \appendix and \chapter, and every
+% heading below is a \section.
+
+\section{Why this is in the thesis}
+\label{sec:ops-why}
+
+Every numerical result in Chapters~\ref{chap:results_2d} and
+\ref{chap:results_3d} came out of a rented accelerator that was reached over the
+network, held for between one and two hours, and then released. Between the
+decision to run an experiment and the number it produces there are four steps
+--- provision, calibrate, optimize, certify --- and each of them fails in its own
+way: capacity is refused, a session dies mid-run, a budget clamp silently
+shrinks the search, a run finishes and nobody is watching. All four were
+observed repeatedly in the course of this work
+(Tables~\ref{tab:3d-level3-cost} and the recovered runs below).
+
+The engineering question is therefore not ``how do we write the solver'' --- that
+is Chapters~\ref{chap:formulation}--\ref{chap:optimization} --- but ``how does a
+run get started, watched, and stopped without a human attached to a terminal
+for two hours''. Since the runs outlive any interactive session, the control
+channel has to outlive it too. This appendix documents the one that was built:
+a Telegram bot that both reports (*push*) and accepts commands (*pull*), with a
+deliberately narrow interface. It is included because the interface is a
+research-integrity device, not an afterthought: a run that cannot be launched
+without a human in a specific directory is a run that cannot be reproduced
+either, and a control channel that accepts arbitrary commands is a remote shell
+with a nice user interface.
+
+\section{What the channel has to do}
+\label{sec:ops-requirements}
+
+\begin{enumerate}
+  \item \textbf{Outlive the session.} The driver runs for 60--125\,min; the
+    terminal that started it is closed. Nothing may depend on a foreground
+    process.
+  \item \textbf{Reach the operator, not the machine.} The operator is often not
+    at the workstation. Push notifications are the only reliable signal a
+    90-minute job has finished.
+  \item \textbf{Accept a launch, but only a known launch.} Experiments differ by
+    preset, accelerator, precision, budget and number of multistarts --- five
+    bounded parameters. That is the whole command surface; anything larger is a
+    scripting problem and belongs in a file.
+  \item \textbf{Be inert when wrong.} A mistyped message must produce a refusal,
+    not a run; an unknown sender must produce nothing at all.
+  \item \textbf{Survive its own restarts.} State (which runs exist, which
+    messages were already handled) must be on disk, because the bot process is
+    as mortal as the driver.
+\end{enumerate}
+
+\section{Architecture}
+\label{sec:ops-architecture}
+
+Three local processes and one remote VM per run, with no server component:
+
+\begin{center}
+\begin{verbatim}
+  operator's phone
+        |  (Telegram cloud, HTTPS)
+        v
+  telegram_bot.py  --long poll-->  api.telegram.org
+        |  spawns, retries, reports
+        v
+  run_papergpu_colab.py  --shell-->  colab CLI  -->  VM: full3D_colab_run.py
+        |                                                  |
+        +-- streams stdout --------------------------------+
+        |
+  notify.py / notify_runs.py  --push-->  api.telegram.org
+\end{verbatim}
+\end{center}
+
+{\sloppy
+\begin{description}
+  \item[Transport.] \texttt{getUpdates} long polling, not a webhook. A webhook
+    would need a public TLS endpoint, a certificate and an always-on host; long
+    polling needs one outbound HTTPS request that the \texttt{stdio} library can
+    make. Messages are sent with \texttt{sendMessage} and form-encoded UTF-8
+    bodies.
+  \item[Push.] \texttt{notify.py} sends a single message and never raises; it
+    resolves credentials from the environment, then \texttt{.telegram.json}, then
+    \texttt{\textasciitilde/.config/pi/telegram.json}. A watcher
+    (\texttt{notify\_runs.py}) tails the driver logs and fires on success markers
+    (\texttt{results ->}, \texttt{zipped ->}) immediately but on failure markers
+    only after the log has been quiet for ten minutes --- otherwise a retry loop
+    would page the operator once per attempt.
+  \item[Pull.] \texttt{telegram\_bot.py} parses a command, validates it, and
+    either answers from the run registry or hands a launch to a supervisor
+    thread.
+  \item[Supervisor.] One thread per run re-invokes the launcher with a pause
+    until an attempt succeeds, exactly as the \texttt{.bat} retry loops of
+    Section~\ref{sec:ops-failures} do, but in Python so the chat can be told.
+    Every attempt appends to its own log; the run's row in
+    \texttt{runs.json} carries \texttt{queued}/\texttt{running}/\texttt{retrying}/
+    \texttt{done}/\texttt{gave-up}.
+  \item[State.] \texttt{runs.json} (the registry) and \texttt{offset.json} (the
+    last processed update). A row that is found in a live state on a fresh start
+    is relabelled \texttt{interrupted}: the thread that owned it cannot survive
+    the process, so reporting a live run would be a lie.
+\end{description}\par}
+
+\section{The command surface}
+\label{sec:ops-surface}
+
+\begin{verbatim}
+/launch <preset> [gpu] [dtype] [budget] [n_starts]
+/launch preset=paperGPU gpu=A100 dtype=float64 budget=90 n_starts=3
+/presets        /runs        /status <label>        /logs <label> [n]
+/ping           /help        /stop  (refused, on purpose)
+\end{verbatim}
+
+The launch is assembled from a whitelist and bounded integers, in that order:
+
+\begin{verbatim}
+PY=$(which python)
+$PY SCRIPTS/run_papergpu_colab.py --gpu A100 --dtype float64 --budget 90 \
+    --config out3d_colab/colab_a100.json --out out3d_colab/<label> \
+    --notify-label <label> --no-notify \
+    -- --preset paperGPU --n-starts 3 --keep
+\end{verbatim}
+
+\texttt{preset} must appear in the preset table, \texttt{gpu} in
+$\{\text{T4},\text{A100},\text{L4},\text{H100}\}$, \texttt{dtype} in
+$\{\text{float32},\text{float64}\}$, \texttt{budget} in $[10,180]$ minutes,
+\texttt{n\_starts} in $[1,4]$, and \texttt{attempts} in $[1,20]$. The label ---
+the only user text that reaches the filesystem --- is filtered to
+\texttt{[A-Za-z0-9.\_-]} and truncated. Nothing is interpolated into a shell: the
+process is started with an argument vector, so a message cannot introduce a
+semicolon, a pipe or a path.
+
+Three deliberate omissions. There is no \texttt{/stop}: the VM is released by the
+driver, and killing it from the chat leaves a half-run with no artifacts ---
+which is precisely the failure mode that lost the first two level-3 runs
+(Section~\ref{sec:ops-failures}). There is no file transfer: artifacts are
+retrieved by \texttt{colab download} from the workstation, while the session is
+still alive, because a reclaimed VM cannot be recovered after the driver exits.
+There is no free-form \texttt{/run}: a message that can name an arbitrary script
+is a remote shell, and a shell over a messaging API is a credential-theft
+channel with extra steps.
+
+\section{What went wrong, and what the channel does about it}
+\label{sec:ops-failures}
+
+The design is a response to specific failures, all of them observed here.
+
+\begin{description}
+  \item[Capacity refusal.] \texttt{A100} provisioning returns HTTP 503 for about
+    three and a half minutes per attempt and sometimes succeeds after retries,
+    while \texttt{H100} is refused outright with an entitlement message in five
+    seconds. The supervisor retries the first and would be wasting quota on the
+    second; the distinction between ``busy'' and ``not yours'' is what makes a
+    retry policy possible.
+  \item[Driver death mid-run.] A local wrapper and its CLI child can die
+    together, after which the VM is reclaimed and the run is lost at whatever
+    evaluation it had reached. Two level-3 runs were lost this way. The channel
+    cannot prevent it, but it makes the loss visible within one poll instead of
+    at the end of the day, and the registry records the attempt at which it
+    happened.
+  \item[Silent budget clamping.] A run published ``41 evaluations'' where the
+    plan said 400, because per-evaluation calibration exceeded the budget
+    estimate. The bot's \texttt{/status} echoes the calibration and clamp lines
+    from the driver log, so the clamp is read as a number rather than inferred
+    from a convergence plot.
+  \item[Degenerate optima.] Both architecture-comparison runs returned
+    $\mathbf{q}^\ast=\mathbf{0}$ because a launch pinned \texttt{n\_starts=1} at a
+    zero start. The command surface now carries \texttt{n\_starts} explicitly and
+    defaults it to three, and the runs table in the thesis records it.
+  \item[Session file clobbering.] The Colab CLI keeps one session per state file,
+    so two concurrent drivers sharing one config evict each other's registry
+    entry. The bot assigns one state file per accelerator, and the label carries
+    the card and the precision.
+\end{description}
+
+\section{Threat model and cost}
+\label{sec:ops-threat}
+
+The channel is on the public internet and the credential is a bearer token, so
+the honest question is what an attacker who reads a message, or who finds the
+bot, can do.
+
+\begin{description}
+  \item[The token.] Stored in \texttt{.telegram.json}, gitignored, never sent to
+    the VM; the run itself is notified by the local wrapper, not from inside the
+    container.
+  \item[Sender authentication.] The chat id is checked before parsing and before
+    any side effect. A stranger gets no reply --- not a refusal, because a
+    refusal confirms that the bot exists and names its commands.
+  \item[Blast radius.] A compromised allow-listed chat can spend GPU quota on a
+    preset the repository already defines, with a budget of at most 180 minutes
+    and at most four starts. It cannot read files, cannot write outside
+    \texttt{out3d\_colab/}, and cannot run a command that is not in the launch
+    table. The dominant risk is therefore economic, not arbitrary code
+    execution --- and it is bounded by an existing preset, which is the smallest
+    unit of work the pipeline knows how to do.
+  \item[No daily cap.] There is none, and that is a known gap: the guard is the
+    preset list plus duplicate-label refusal while a run is live. A production
+    version would carry a per-day compute-unit budget; at the scale of this
+    thesis the operator's own chat was the only allow-listed identity.
+  \item[Replay.] The update offset is persisted, so a restart processes each
+    update once. A replayed launch is additionally refused by the duplicate-label
+    check while the earlier run is live.
+\end{description}
+
+Measured cost: a \texttt{paperGPU\_level3} launch is roughly 3 compute units on
+a T4 and 20 on an A100; \texttt{paperGPU} on a T4 is about 1. These are the same
+numbers the manual launches spend --- the channel adds an interface, not a
+workload.
+
+\section{Reproducing it}
+\label{sec:ops-repro}
+
+\begin{enumerate}
+  \item Create a bot with \texttt{@BotFather} and note the token.
+  \item Message the bot once (a bot cannot open a conversation) and read the chat
+    id from \texttt{getUpdates} --- the configured \texttt{chat\_id} is the
+    allow-list, so this step is also the security boundary.
+  \item Write \texttt{.telegram.json} with \texttt{bot\_token} and
+    \texttt{chat\_id}; both files are ignored by git, and a template
+    (\texttt{.telegram.json.example}) is in the repository.
+  \item \texttt{python SCRIPTS/notify.py --test} should print \texttt{sent};
+    \texttt{python SCRIPTS/notify\_runs.py --watch LABEL=log} reports run
+    completion; \texttt{python SCRIPTS/telegram\_bot.py} accepts commands.
+  \item Detach the bot. A foreground bot dies with the terminal, which is the
+    same footgun as a foreground driver.
+\end{enumerate}
+
+The implementation is about 600 lines of standard library --- \texttt{urllib},
+\texttt{json}, \texttt{threading}, \texttt{subprocess} --- with no third-party
+messaging dependency, which is deliberate: the control channel for a
+reproducibility-critical pipeline should not itself be something that can be
+uninstalled. The test suite exercises the parser, the whitelists, the refusal
+paths, the supervisor's retry and give-up branches, and the log reader with an
+injected launcher and a mocked transport, so none of it requires network access
+or Colab quota to verify.

@@ -395,7 +395,10 @@ float32 and on an A100 in float64. (A third architecture, H100, is not
 authorized for this account: the Colab backend rejects the assignment request
 outright.) The pairing is the one Section~\ref{sec:3d-gpu} motivates: the A100
 only earns its keep in float64, where the T4's $0.25$\,TFLOPS of double
-precision is its bottleneck.
+precision is its bottleneck. Every run reported in this chapter was launched,
+watched and collected over the channel documented in
+Appendix~\ref{chap:appendix_ops}; that is how a 125-minute job is run without a
+terminal attached to it.
 
 \begin{table}[t]
   \centering

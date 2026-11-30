@@ -101,6 +101,63 @@ message until it lands, and records what it already sent in
 `.notify_state.json`. Without credentials everything is a quiet no-op, so the
 repo stays runnable for anyone: a notification failure can never break a run.
 
+### 2c. Starting a run *from* Telegram (optional)
+
+`SCRIPTS/telegram_bot.py` is the opposite direction: a long-polling bot that
+accepts a small, fixed set of commands and can start a run.
+
+```bash
+python SCRIPTS/telegram_bot.py --once                 # drain one poll
+python SCRIPTS/telegram_bot.py --dry-run --command "/launch paperGPU A100 float64 90 3"
+python SCRIPTS/telegram_bot.py                        # long-poll (detach this)
+```
+
+Detach it like a launcher (`Start-Process ... -WindowStyle Hidden`); a foreground
+bot dies with the terminal, and the bot is the thing holding the conversation.
+
+| command | what happens |
+| :--- | :--- |
+| `/launch <preset> [gpu] [dtype] [budget] [n_starts]` | validates against the whitelist, then runs the supervisor |
+| `/presets` | the grids you may ask for |
+| `/runs` | every registered run, one line, with age and attempt count |
+| `/status <label>` | calibration, budget clamp, `-> f=`, `q*`, reliability, gates |
+| `/logs <label> [n]` | last `n` lines of that run's driver log |
+| `/ping`, `/help` | liveness, usage |
+
+It is **not a shell**. There is no free-form argument and no shell interpolation:
+a message can name a preset plus bounded numbers, all checked before anything is
+executed (`PRESETS`, `GPUS`, `DTYPES`, `BUDGET_RANGE` 10-180 min,
+`N_STARTS_RANGE` 1-4). `n_starts=3; rm -rf /` is rejected at the integer parse.
+Chat ids are checked *before* the message is parsed, and a stranger gets silence
+rather than an error message that would describe the bot. The worst case a
+compromised chat can do is burn GPU quota on a preset the repo already contains.
+
+What `/launch` builds, exactly:
+
+```text
+python SCRIPTS/run_papergpu_colab.py --gpu A100 --dtype float64 --budget 90        --config out3d_colab/colab_a100.json --out out3d_colab/<label>        --notify-label <label> --no-notify -- --preset paperGPU --n-starts 3 --keep
+```
+
+One colab state file per card, so a bot-launched run does not clobber a
+hand-launched T4 session. The **supervisor** re-invokes that command up to
+`attempts` times (default 6, `attempts=` up to 20) with a 90 s pause, which is the
+`.bat` retry-loop logic in Python so the chat can report it; each attempt appends
+to `out3d_colab/bot/<label>.bot.log` / `.bot.err`. State is
+`out3d_colab/bot/runs.json` (a `queued`/`running` row found on restart is marked
+`interrupted`, because the thread that owned it cannot survive the process) and
+the poll offset is `out3d_colab/bot/offset.json`, so a restart does not replay
+old commands.
+
+Rate/cost bounds worth stating: a `/launch` of `paperGPU_level3` costs roughly
+3 compute units on a T4 and ~20 on an A100, and the bot has no daily budget —
+the guard is the preset list and the fact that duplicate labels are refused
+while a run is live. `/stop` deliberately does not exist: the VM is released by
+the driver, and killing from the chat would leave a half-run with no artifacts.
+
+Tests: `tests/test_telegram_bot.py` (26 cases, no network, launcher injected) —
+parsing, whitelist rejections, injection attempts, authorisation silence,
+supervisor retry/give-up/`OSError`, log tailing, orphan marking.
+
 ## 3. Validation: `quick` on a T4 vs local CPU
 
 Before spending an hour on `paperGPU`, the torch path was verified end-to-end on

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""notify.py — best-effort Telegram notification for simulation runs.
+"""notify.py . best-effort Telegram notification for simulation runs.
 
 Credentials are looked up in this order (first complete pair wins):
 
@@ -77,12 +77,18 @@ def _api_description(body: str) -> str:
 
 
 def send(text: str, *, config: str | Path | None = None, timeout: float = 15.0,
-         dry_run: bool = False, quiet: bool = False) -> bool:
-    """POST ``text`` to Telegram.  Returns True only when the API accepted it."""
+         dry_run: bool = False, quiet: bool = False,
+         chat_id: str | None = None) -> bool:
+    """POST ``text`` to Telegram.  Returns True only when the API accepted it.
+
+    ``chat_id`` overrides the configured recipient: the config carries a single
+    chat id, but the command bot keeps an allow-list and must answer whoever
+    asked.
+    """
     text = _clip(text)
     if dry_run:
         target = credentials(config)
-        who = target[1] if target else "<unconfigured>"
+        who = chat_id or (target[1] if target else "<unconfigured>")
         print(f"[notify] dry-run -> chat {who}:\n{text}", flush=True)
         return True
     creds = credentials(config)
@@ -93,6 +99,8 @@ def send(text: str, *, config: str | Path | None = None, timeout: float = 15.0,
                   file=sys.stderr, flush=True)
         return False
     token, chat = creds
+    if chat_id:
+        chat = str(chat_id)
 
     payload = urllib.parse.urlencode({
         "chat_id": chat,
@@ -127,7 +135,7 @@ def send(text: str, *, config: str | Path | None = None, timeout: float = 15.0,
 
 
 def notify(text: str, **kwargs) -> bool:
-    """Alias for :func:`send` — the name used at call sites."""
+    """Alias for :func:`send` . the name used at call sites."""
     return send(text, **kwargs)
 
 

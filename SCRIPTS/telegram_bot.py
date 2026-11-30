@@ -102,7 +102,20 @@ DTYPE_FOR_GPU = {"T4": "float32", "A100": "float64"}  # sensible defaults
 BUDGET_RANGE = (10, 180)      # minutes of VM time; above this the clamp is moot
 N_STARTS_RANGE = (1, 4)
 ATTEMPTS_RANGE = (1, 20)
-LIVE_STATUS = ("queued", "running", "retrying")  # a row only means something if it is here
+# The wrapper defaults to Application Default Credentials, which were never set up
+# on this workstation: every .bat launcher that worked passed --auth oauth2.
+AUTH = os.environ.get("COLAB_AUTH", "oauth2")
+LIVE_STATUS = ("queued", "running", "retrying")  # a row only means something in here
+
+# Failures waiting cannot fix: retrying them burns the clock and, on a shared
+# GPU queue, other people's quota.  Matched against the attempt's err log.
+FATAL_SIGNATURES = (
+    ("DefaultCredentialsError",
+     "no Google credentials -- run `colab auth` once on this machine"),
+    ("unrecognized arguments", "the launch argv is wrong (bug in build_command)"),
+    ("ModuleNotFoundError", "a module is missing on this machine or on the VM"),
+    ("No such file or directory", "a path in the launch does not exist"),
+)
 
 HELP = """I can start and watch simulations.
 
@@ -234,6 +247,7 @@ def build_command(spec: LaunchSpec) -> list[str]:
         "--dtype", spec.resolved_dtype(),
         "--budget", str(spec.budget),
         "--config", GPU_CONFIG[spec.gpu],
+        "--auth", AUTH,  # the wrapper defaults to adc, which is not set up here
         "--notify-label", spec.resolved_label(),
         "--no-notify",  # the bot reports completion itself, with more context
         "--",
@@ -329,6 +343,18 @@ class Registry:
 
 
 # --- the supervisor thread ---------------------------------------------------
+def _fatal_reason(err_path: str) -> str:
+    """The first known-fatal signature in an attempt's stderr, or ''."""
+    try:
+        text = Path(err_path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    for needle, why in FATAL_SIGNATURES:
+        if needle in text:
+            return why
+    return ""
+
+
 def supervise(run: Run, registry: Registry, *, launcher, cwd: Path,
               attempts: int, pause: float, sleep=time.sleep,
               report=lambda text: None) -> str:
@@ -355,6 +381,11 @@ def supervise(run: Run, registry: Registry, *, launcher, cwd: Path,
             registry.update(run, status="failed", finished=time.time())
             report(f"{run.label}: bad command line (rc=2), not retrying\n"
                    f"{tail(run.err, 4)}")
+            return "failed"
+        fatal = _fatal_reason(run.err or run.spec.get("err", ""))
+        if fatal:  # credentials, missing module, bad path: waiting cannot help
+            registry.update(run, status="failed", finished=time.time())
+            report(f"{run.label}: {fatal} (rc={rc}), not retrying")
             return "failed"
         if attempt < attempts:
             sleep(pause)

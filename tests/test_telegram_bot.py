@@ -66,6 +66,55 @@ class BuildCommandIsAcceptedByTheWrapper(unittest.TestCase):
                          "out3d_colab/paperGPU_T4_float32")
 
 
+class CredentialsArePassedAndFatalErrorsAreNotRetried(unittest.TestCase):
+    """The failure that broke every launch from the chat on 2026-11-30 05:xx.
+
+    run_papergpu_colab.py defaults to --auth adc, which is not configured on this
+    workstation, so every attempt died in google.auth.default() and the
+    supervisor retried it six times.  Both halves are pinned here.
+    """
+
+    def test_auth_is_oauth2_on_the_wrapper_side(self):
+        spec = tb.parse_launch(["smoke", "T4"])
+        argv = tb.build_command(spec)
+        self.assertIn("--auth", argv[:argv.index("--")])
+        self.assertEqual(argv[argv.index("--auth") + 1], "oauth2")
+
+    def test_wrapper_accepts_the_auth_flag(self):
+        mod = _wrapper()
+        argv = tb.build_command(tb.parse_launch(["smoke", "T4"]))[2:]
+        self.assertEqual(mod.parse_args(argv).auth, "oauth2")
+
+    def test_fatal_signature_is_detected(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        err = tmp / "x.err"
+        err.write_text("... DefaultCredentialsError: Your default credentials"
+                       " were not found ...", encoding="utf-8")
+        self.assertIn("credentials", tb._fatal_reason(str(err)))
+        self.assertEqual(tb._fatal_reason(str(tmp / "missing.err")), "")
+        err.write_text("[colab] 503 Service Unavailable", encoding="utf-8")
+        self.assertEqual(tb._fatal_reason(str(err)), "")   # this one IS retryable
+
+    def test_credentials_error_stops_after_one_attempt(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        reg = tb.Registry(tmp / "runs.json")
+        err = tmp / "bad.err"
+        err.write_text("DefaultCredentialsError: not found", encoding="utf-8")
+        spec = tb.parse_launch(["smoke", "T4"])
+        run = tb.Run(label="bad", spec={"argv": tb.build_command(spec),
+                                        "attempts": 6, "err": str(err)},
+                     started=time.time(), log=str(tmp / "bad.log"),
+                     err=str(err))
+        reg.add(run)
+        calls, reports = [], []
+        status = tb.supervise(run, reg, launcher=lambda a, c: calls.append(1) or 1,
+                              cwd=tmp, attempts=6, pause=0, report=reports.append)
+        self.assertEqual(status, "failed")
+        self.assertEqual(len(calls), 1)
+        self.assertIn("credentials", reports[0])
+        self.assertEqual(reg.get("bad").status, "failed")
+
+
 class JobsShowsOnlyLiveRuns(unittest.TestCase):
     """/jobs answers "is anything running, and is it still alive?"."""
 

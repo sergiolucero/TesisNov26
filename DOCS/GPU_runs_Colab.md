@@ -118,6 +118,17 @@ bot dies with the terminal, and the bot is the thing holding the conversation.
 | command | what happens |
 | :--- | :--- |
 | `/launch <preset> [gpu] [dtype] [budget] [n_starts]` | validates against the whitelist, then runs the supervisor |
+
+The bot passes `--auth oauth2` explicitly, because `run_papergpu_colab.py`
+defaults to `adc`, which is not configured on this workstation: omitting the
+flag makes every attempt die in `google.auth.default()` before a session is
+even requested (that is what happened to all three chat launches on
+2026-11-30). The supervisor also stops after the first attempt when the
+attempt's stderr contains a known-fatal signature (`DefaultCredentialsError`,
+`unrecognized arguments`, `ModuleNotFoundError`, `No such file or directory`)
+instead of retrying six times: waiting cannot fix credentials, and against a
+shared GPU queue a retry loop on a broken command is other people's capacity.
+
 | `/presets` | the grids you may ask for |
 | `/jobs` | only what is live: minutes in, budget left, attempt, and how long the log has been silent (quiet for 15 min is reported `STALE`) |
 | `/runs` | every registered run, one line, with age and attempt count |

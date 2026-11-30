@@ -12,6 +12,7 @@ spent and no network is touched.  Everything else is pure parsing and formatting
 """
 
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -113,6 +114,67 @@ class CredentialsArePassedAndFatalErrorsAreNotRetried(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertIn("credentials", reports[0])
         self.assertEqual(reg.get("bad").status, "failed")
+
+
+class WrapperCollectsArtifacts(unittest.TestCase):
+    """A run is not finished until the zip is on this disk.
+
+    The wrapper used to leave results on the VM only, and a VM is a cache: it is
+    reclaimed after the driver exits, which is how the first level-3 runs were
+    lost.
+    """
+
+    def _collect(self, tmp, existing=True, rc=0, size=64):
+        """Run _collect with the colab CLI stubbed out."""
+        import importlib.util
+        import zipfile
+        path = ROOT / "SCRIPTS" / "run_papergpu_colab.py"
+        spec = importlib.util.spec_from_file_location("wrap_collect", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        cwd = os.getcwd()
+        os.chdir(tmp)                     # ROOT/outdir resolves inside tmp
+        try:
+            mod.ROOT = tmp
+            calls = []
+
+            def fake_call(cmd, cwd=None):
+                calls.append(cmd)
+                out = Path(tmp) / "out3d_colab" / "run1"
+                if existing:
+                    out.mkdir(parents=True, exist_ok=True)
+                    with zipfile.ZipFile(out / "colab3d_results.zip", "w") as zf:
+                        zf.writestr("metrics.json", "{" + " " * size + "}")
+                return rc
+            mod.subprocess.call = fake_call
+            args = type("A", (), {"config": "cfg.json", "auth": "oauth2"})()
+            ok = mod._collect("colab", args, "out3d_colab/run1")
+            return ok, calls
+        finally:
+            os.chdir(cwd)
+
+    def test_downloads_and_unpacks(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ok, calls = self._collect(tmp)
+        self.assertTrue(ok)
+        self.assertIn("download", calls[0])
+        self.assertTrue(any("content/out3d_colab/run1/colab3d_results.zip" in a
+                            for a in calls[0]))
+        unpacked = tmp / "out3d_colab" / "run1" / "metrics.json"
+        self.assertTrue(unpacked.exists(), "zip must be unpacked in place")
+
+    def test_missing_remote_is_not_fatal(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        ok, _ = self._collect(tmp, existing=False, rc=1)
+        self.assertFalse(ok)              # reported, but no exception
+
+    def test_no_outdir_short_circuits(self):
+        import importlib.util
+        path = ROOT / "SCRIPTS" / "run_papergpu_colab.py"
+        spec = importlib.util.spec_from_file_location("wrap_collect2", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        self.assertFalse(mod._collect("colab", None, ""))
 
 
 class JobsShowsOnlyLiveRuns(unittest.TestCase):

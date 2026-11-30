@@ -98,6 +98,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="print the command instead of running it")
     ap.add_argument("--no-notify", action="store_true",
                     help="do not send a Telegram message when the run ends")
+    ap.add_argument("--no-download", action="store_true",
+                    help="do not fetch colab3d_results.zip from the VM"
+                         " (default: fetch and unpack it while the session is up)")
     ap.add_argument("--notify-label", default=None,
                     help="name used in the message (default: the --out name)")
     args = ap.parse_args(runner_argv)
@@ -151,6 +154,57 @@ def _notify_finish(rc: int, outdir: str, elapsed: float, label: str | None,
               flush=True)
 
 
+def _collect(colab: str, args, outdir: str) -> bool:
+    """Fetch ``colab3d_results.zip`` from the VM and unpack it locally.
+
+    Without this the results exist only on the VM, and a VM is a cache: it is
+    reclaimed once the driver exits, which is how the first level-3 runs were
+    lost.  So the zip is pulled while the session is still up, right after a
+    successful run, and unpacked next to where the local wrapper expects it.
+
+    Returns True if the archive is on disk.  Never raises: a failed download
+    must not turn a good run into a failed exit code.
+    """
+    if not outdir:
+        print("[papergpu-colab] no --out given; not collecting artifacts",
+              file=sys.stderr, flush=True)
+        return False
+    remote = f"content/{outdir.strip('/')}/colab3d_results.zip"
+    local_dir = ROOT / outdir
+    local_dir.mkdir(parents=True, exist_ok=True)
+    local = local_dir / "colab3d_results.zip"
+    cmd = [colab]
+    if args.config:
+        cmd += ["--config", args.config]
+    if args.auth and args.auth != "none":
+        cmd += ["--auth", args.auth]
+    cmd += ["download", remote, str(local)]
+    print(f"[papergpu-colab] $ {shlex.join(cmd)}", flush=True)
+    try:
+        rc = subprocess.call(cmd, cwd=ROOT)
+    except OSError as exc:
+        print(f"[papergpu-colab] download failed: {exc}", file=sys.stderr, flush=True)
+        return False
+    if rc != 0 or not local.exists():
+        print(f"[papergpu-colab] could not fetch {remote} (rc={rc});"
+              " results stay on the VM", file=sys.stderr, flush=True)
+        return False
+    # a download can be reported as done while the file is still 0 bytes, which
+    # bit us once; re-stat before trusting it, then unpack in place
+    size = local.stat().st_size
+    try:
+        import zipfile
+        with zipfile.ZipFile(local) as zf:
+            zf.extractall(local_dir)
+        print(f"[papergpu-colab] collected {local} ({size} B) and unpacked it",
+              flush=True)
+    except Exception as exc:  # noqa: BLE001 - never fail a good run here
+        print(f"[papergpu-colab] zip unreadable ({size} B): {exc}",
+              file=sys.stderr, flush=True)
+        return False
+    return True
+
+
 def main() -> int:
     args = parse_args(sys.argv[1:])
 
@@ -195,6 +249,8 @@ def main() -> int:
     outdir = _outdir_from(args.script_args)
     started = time.time()
     rc = subprocess.call(cmd, cwd=ROOT)
+    if rc == 0 and not args.no_download:
+        _collect(colab, args, outdir)
     if not args.no_notify:
         _notify_finish(rc, outdir, time.time() - started, args.notify_label,
                        args.gpu, args.dtype)

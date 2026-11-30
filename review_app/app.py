@@ -43,6 +43,13 @@ _DEFAULT_STATE = Path.home() / ".config" / "colab-cli" / "sessions.json"
 
 RUNS = [
     {
+        "name": "T4 f32 \u00b7 smoke (channel test)",
+        "log": ROOT / "out3d_colab" / "smokecheck.log",
+        "statefile": ROOT / "out3d_colab" / "colab_t4.json",
+        "out": ROOT / "out3d_colab" / "smoke_T4_float32",
+        "config_note": "12x6x3, 6/12 scenarios, 1 start, 10 min budget",
+    },
+    {
         "name": "T4 f32 \u00b7 paperGPU_big",
         "log": ROOT / "out3d_colab" / "big_t4.driver.log",
         "statefile": ROOT / "out3d_colab" / "colab_t4.json",
@@ -286,6 +293,16 @@ def _images() -> list[dict]:
         for p in sorted(base.glob("*.png")):
             rel = p.relative_to(ROOT).as_posix()
             img.append({"label": label, "name": p.name, "rel": rel})
+    # every watched run's own figures, so a new run needs no edit here
+    for run in RUNS:
+        base = Path(run.get("out") or "") / "figures"
+        if not base.is_dir():
+            continue
+        for p in sorted(base.glob("*.png")):
+            rel = p.relative_to(ROOT).as_posix()
+            if not any(i["rel"] == rel for i in img):
+                img.append({"label": f"{run['name']} figures",
+                            "name": p.name, "rel": rel})
     return img
 
 

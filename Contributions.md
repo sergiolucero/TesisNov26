@@ -113,6 +113,85 @@ single scenario. Guidance for the community: **mixed precision is fine for
 optimization; certify feasibility/constraint quantities in high precision** (or
 on a reference solver), because those are boundary statistics.
 
+### 2.4 The accelerator advantage is regime-dependent
+
+The batched search runs on any card, and the card that wins depends on where
+the workload sits between FLOP-bound and memory-bound. Holding the grid fixed
+($128\times64\times32 = 262{,}144$ cells, a $1216$-wide candidate$\times$scenario
+batch) and moving only the accelerator: the A100 in float64 beats the T4 in
+float32 by $3.7\times$ on archive building ($19.9$\,s vs $73.9$\,s for $64+128$
+scenarios) but by only $1.38\times$ per full-archive evaluation
+($93.4$\,s vs $129.1$\,s). The same pairing showed a $6.4\times$ A100 advantage
+at a $17\times$-smaller grid. At the large grid each matvec streams gigabytes,
+float64 doubles the traffic, and both cards wait on bandwidth and launch
+latency instead of FLOPs --- so the expensive card buys almost nothing.
+The transferable lesson: **measure the workload regime before renting the
+accelerator.** A card's advantage is not a property of the card; it is a
+property of where the problem sits on the memory curve, and the same 90-minute
+budget that is deep enough on one card ($57$ evaluations, $7$ pattern-search
+iterations on the A100) runs out on the other mid-contraction ($41$, $5$
+iterations on the T4) --- which changes the *result*, not just the bill.
+(A corollary nobody documents: check the *entitlement* before designing the
+experiment --- H100 was rejected outright by the backend, and a day of design
+would have been wasted on it.)
+
+### 2.5 A cheap optimum can be a boundary artifact — quadruple the dimension it leans on
+
+The `paperGPU` optimum looked like the best result in the chapter: 35.16 m3/d,
+two active wells, test reliability 0.961. It was leaning on a wall. 34.57 of
+those 35.16 m3/d sat in *one* well at y = 1.56 m --- the first cell row against
+the y = 0 no-flow face, where the face confines the cone of depression. A
+boundary that helps a well is not physics; it is the model's edge.
+
+The test costs one preset. `paperGPU_big` quadruples the transverse extent
+(ly 100 -> 400 m, ny 32 -> 128, dy held at 3.125 m, source and compliance
+translated to y = 200), so discretization, horizon, costs and scenario regime
+are unchanged and only the box moves. Result, on both cards and in both dtypes:
+the search pins **all nine wells at Q_max = 200 m3/d** and reaches test
+reliability **0.070** (T4 f32, 9/128, Wilson [0.037, 0.128]) and **0.102**
+(A100 f64, 13/128, [0.060, 0.166]) --- a factor of ten below the 0.94 gate, and
+5.7x the pumping of the policy it is testing. Reliability 0.961 -> 0.070 is not
+a harder optimization; it is a different aquifer.
+
+Four lessons:
+
+1. **Boundary-adjacent optima need a geometric control, not a finer grid.**
+   Refinement sharpened the artifact (level 3 reproduced the same face effect at
+   a different scale); only widening the box dissolved it.
+2. **"The search found a cheap policy" is not evidence of a policy.** The
+   objective improved over no-pumping and the constraint still fails, because
+   capacity --- not the search --- is the binding limit. Report which one binds.
+3. **Sampling noise cannot explain a factor of ten.** float32 and float64 land on
+   the same corner with overlapping Wilson bands, and their J agrees to
+   2.5e-5, so the failure is structural. The dtype question never arises.
+4. **A negative result is the cheapest available evidence.** One preset, two
+   cards, 90 minutes each turned "35 m3/d suffices" into "200 m3/d does not",
+   and it also located the feasibility edge (mean cleanup 3279-3393 d against a
+   3650 d horizon). Publishing 0.961 from the box containing the face would have
+   been a false positive with no defence.
+
+Caveat stated in the thesis: the well hexagon is sized from the domain area, so
+the wide box also spreads the cluster (36 m vs 22.5 m nearest-neighbour), and
+the KL basis changes with the domain (15 292 modes vs 3 936). The claim is
+therefore about the *box*, not about the face alone.
+
+The level-3 comparison delivered a third lesson, and it is about the search
+design rather than the hardware: **both cards returned the degenerate
+$\mathbf{q}^*=\mathbf{0}$ corner.** To fit both runs into one budget the
+comparison pinned $n_{starts}=1$, and the single start is the origin. A
+compass pattern search started at $\mathbf{q}_0=\mathbf{0}$ sees only
+step-sized candidates; a few m$^3$/d of pumping costs more than it recovers in
+$\mathcal{G}$, so every iteration re-commits to zero, the step contracts, and
+the optimizer *certifies do-nothing*. The true optimum sits across a barrier
+no local pattern can climb from zero --- the successful runs reached it only
+via nonzero starts ($q_0$ sums $\{0,225,160\}$). Two operational rules fall
+out: (i) never budget-clamp $n_{starts}$ to 1 from the zero start, whatever
+the eval pressure --- you pay for a run that can only certify the trivial
+policy; (ii) even the degenerate point carries a dtype datum --- the T4's
+float32 unpumped objective is $365\,005.12$ against the A100's float64
+$365\,000.00$ ($1.4\times10^{-5}$ relative), the noise floor that is invisible
+at the objective and decisive at a marginal reliability gate.
+
 ---
 
 ## 3. Where this points
@@ -120,10 +199,24 @@ on a reference solver), because those are boundary statistics.
 - **Adaptive / two-stage decisions.** A here-and-now design cannot adapt; a
   two-stage recourse formulation (re-tune rates after observing the plume)
   quantifies the *value of the stochastic solution* (VSS) and the *value of
-  perfect information* (EVPI) [6]. This project implemented the two-stage model
-  and its progressive-hedging solver [1,2] as a verified parity harness; the benchmark-scale
-  VSS is the natural next experiment, and it is the quantity operators actually
-  care about.
+  perfect information* (EVPI) [6]. This project implements the two-stage model
+  (`stoch/recourse.py`: transport spliced at `t_obs`, physics and cost model
+  shared with the one-stage path) and two solvers: progressive hedging
+  (`stoch/pha.py`) and a coupled block-coordinate reference. Three facts, all
+  measured at smoke scale (12x6, 4 wells, 5 scenarios, T = 730 d, observation at
+  40% of the horizon): (i) with `q2 = q1` the spliced transport reproduces the
+  single segment exactly (rel. difference 0, ledger ~1e-17), so segmentation
+  adds no error; (ii) on the *one-stage* model PH is a parity harness - it
+  converges to consensus and lands 3.5% above the direct optimum, more expensive
+  because the direct point sits exactly on the constraint boundary - and by
+  construction it cannot do better, since there is nothing to decompose;
+  (iii) VSS = 3.3% (78 287 vs 80 948), EVPI = -0.3%, i.e. wait-and-see is not
+  resolvable at this sample size. The open item is a decomposition that
+  converges for `alpha*M < 1`, where the empirical CVaR is a single-scenario
+  maximum: the frozen-weight augmented Lagrangian oscillates there (CVaR ~ +35,
+  kappa escalating), which is why the reported VSS comes from the coupled
+  reference. The benchmark-scale VSS remains the natural next experiment, and it
+  is the quantity operators actually care about.
 
 - **Larger samples and variance reduction.** Every overfitting failure above
   traces to $\alpha M$ being small. The fix is more scenarios or

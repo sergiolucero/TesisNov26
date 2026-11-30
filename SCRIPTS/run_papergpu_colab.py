@@ -15,6 +15,12 @@ Usage
     python SCRIPTS/run_papergpu_colab.py -- --n-starts 4   # extra script args
     python SCRIPTS/run_papergpu_colab.py --dry-run          # print, don't run
 
+    # concurrent runs: give each one its own --config state file, otherwise
+    # the second `colab run` clobbers the first session's registry entry
+    # (and a driverless VM gets reclaimed):
+    python SCRIPTS/run_papergpu_colab.py --gpu T4   --config out3d_colab/colab_t4.json   -- --out ...
+    python SCRIPTS/run_papergpu_colab.py --gpu A100 --config out3d_colab/colab_a100.json -- --out ...
+
 Environment variables (overridden by the flags above)
 ------------------------------------------------------
     COLAB_AUTH    auth strategy: adc (default) | oauth2 | none
@@ -39,15 +45,18 @@ trip the CLI's 30 s "no output" watchdog.  The reference one-liner is::
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import shlex
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "full3D_colab_run.py"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 GPU_CHOICES = ("T4", "L4", "G4", "H100", "A100")
 
@@ -78,11 +87,68 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
                     help="colab --auth value (default: adc, or $COLAB_AUTH)")
     ap.add_argument("--keep", action="store_true",
                     help="leave the VM running after the run (for `colab exec`)")
+    ap.add_argument("--config", default=os.environ.get("COLAB_CONFIG"),
+                    help="colab --config value: session-state file to use. "
+                         "Use a SEPARATE file per concurrent run -- the CLI "
+                         "keeps one session per config file and a second "
+                         "`colab run` clobbers the first entry (and a "
+                         "disconnected VM gets reclaimed). "
+                         "(default: the CLI's own ~/.config file)")
     ap.add_argument("--dry-run", action="store_true",
                     help="print the command instead of running it")
+    ap.add_argument("--no-notify", action="store_true",
+                    help="do not send a Telegram message when the run ends")
+    ap.add_argument("--notify-label", default=None,
+                    help="name used in the message (default: the --out name)")
     args = ap.parse_args(runner_argv)
     args.script_args = script_args
     return args
+
+
+def _outdir_from(script_args: list[str]) -> str:
+    for i, a in enumerate(script_args):
+        if a == "--out" and i + 1 < len(script_args):
+            return script_args[i + 1]
+        if a.startswith("--out="):
+            return a.split("=", 1)[1]
+    return "out3d_colab/run_paperGPU"
+
+
+def _notify_finish(rc: int, outdir: str, elapsed: float, label: str | None,
+                   gpu: str, dtype: str) -> None:
+    """Best-effort Telegram summary.  Never raises, never changes the exit code."""
+    try:
+        import notify  # same directory, stdlib only
+
+        name = label or Path(outdir).name
+        head = (f"[TESIS] {name} {'finished' if rc == 0 else 'FAILED'} "
+                f"(rc={rc})")
+        lines = [head, f"gpu: {gpu}, dtype: {dtype}, "
+                        f"wall: {elapsed / 60.0:.0f} min", f"out: {outdir}"]
+        metrics = Path(outdir) / "metrics.json"
+        try:
+            m = json.loads(metrics.read_text(encoding="utf-8"))
+            opt = m.get("opt", {})
+            test = opt.get("test", {}) or {}
+            q = opt.get("q_star")
+            if q is not None:
+                lines.append("q* = [" + ", ".join(f"{float(v):.2f}" for v in q)
+                             + f"] m3/d (total {float(opt.get('total_pumping', 0)):.2f})")
+            if test:
+                lines.append(f"test J = {float(test.get('mean_J', 0)):.0f}, "
+                             f"reliability = {float(test.get('reliability', 0)):.3f} "
+                             f"(M={test.get('M')})")
+            gates = m.get("gates", {})
+            if gates:
+                failed = [k for k, v in gates.items() if v is False]
+                lines.append("gates: " + ("all pass" if not failed
+                                          else "FAIL " + ", ".join(failed)))
+        except (OSError, json.JSONDecodeError, TypeError, ValueError):
+            lines.append("metrics.json not collected")
+        notify.send("\n".join(lines))
+    except Exception as exc:  # pragma: no cover - notification is best effort
+        print(f"[papergpu-colab] notify skipped: {exc}", file=sys.stderr,
+              flush=True)
 
 
 def main() -> int:
@@ -105,6 +171,8 @@ def main() -> int:
         return 2
 
     cmd = [colab]
+    if args.config:
+        cmd += ["--config", args.config]
     if args.auth and args.auth != "none":
         cmd += ["--auth", args.auth]
     cmd += ["run", "--gpu", args.gpu, "--timeout", "0"]
@@ -124,7 +192,13 @@ def main() -> int:
     if args.dry_run:
         return 0
 
-    return subprocess.call(cmd, cwd=ROOT)
+    outdir = _outdir_from(args.script_args)
+    started = time.time()
+    rc = subprocess.call(cmd, cwd=ROOT)
+    if not args.no_notify:
+        _notify_finish(rc, outdir, time.time() - started, args.notify_label,
+                       args.gpu, args.dtype)
+    return rc
 
 
 if __name__ == "__main__":

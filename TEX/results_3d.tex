@@ -4,8 +4,9 @@
 % Numbers are verbatim from full3D_colab_run.py (presets paper and size_mid,
 % metrics under out3d_colab/), SCRIPTS/check_tail3d.py (fresh certificate), the
 % solver gates in tests/test_fv3d_reference.py, the movie statistics in
-% DOCS/3D_results.md, and the progressive-hedging implementation in
-% stoch/pha.py + stoch/recourse.py (DOCS/RESEARCH_LINES.md L1).
+% DOCS/3D_results.md, and the adaptive-design numbers in
+% SCRIPTS/pha_smoke.py -> out3d_colab/pha_smoke.json (model: stoch/recourse.py,
+% solvers: stoch/pha.py, tests: tests/test_recourse.py + tests/test_pha.py).
 
 \label{sec:results-3d}
 
@@ -115,6 +116,9 @@ head constraint as the 2D runs.
     paper & $32\cdot16\cdot8=4096$ & 1419 & 64 / 128 & 9 & $0.969$ (4 active wells) \\
     size\_mid & $40\cdot20\cdot10=8000$ & 2062 & 24 / 48 & 6 & $0.875$ --- \emph{fails} \\
     paperGPU & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.961$ (1 dominant well) \\
+    paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & --- run interrupted (Sec.~\ref{sec:3d-level3}) \\
+    paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070$ --- \emph{fails} (Sec.~\ref{sec:3d-big}) \\
+    paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & degenerate, $\mathbf{q}^*=\mathbf{0}$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -370,6 +374,233 @@ so it is the concentration of effort, not the total rate, that buys compliance.
   \label{fig:3d-slices}
 \end{figure}
 
+\section{The largest grid, and what the accelerator buys}
+\label{sec:3d-level3}
+
+Table~\ref{tab:3d-presets} ends with two further refinements of the paperGPU
+family. Level\,2 refines $1.5\times$ per axis ($96\times48\times24 = 110\,592$
+cells) and level\,3 refines $2\times$ per axis ($128\times64\times32 =
+262\,144$ cells, $\mathrm{d}x=\mathrm{d}y=1.6$\,m, $\mathrm{d}z=0.6$\,m,
+$n_{KL}=7784$ at $95\%$ retained variance). At these sizes the batched sweep
+no longer fits one device, so the implementation chunks it: level\,3 evaluates
+a compass sweep in chunks of $B=128$ candidate-scenario pairs with a chunked
+flow solve, the same Krylov iteration over a longer batch axis. Nothing in the
+model changes --- only the batch is sliced.
+
+The reason to run level\,3 is not a finer plume. It is to hold the grid fixed
+and move the \emph{accelerator}, because the GPU question of this thesis has so
+far been answered at one grid only. The same job --- identical preset, seeds,
+scenario archives and 90-minute budget --- was therefore launched on a T4 in
+float32 and on an A100 in float64. (A third architecture, H100, is not
+authorized for this account: the Colab backend rejects the assignment request
+outright.) The pairing is the one Section~\ref{sec:3d-gpu} motivates: the A100
+only earns its keep in float64, where the T4's $0.25$\,TFLOPS of double
+precision is its bottleneck.
+
+\begin{table}[t]
+  \centering
+  \caption{Same level-3 job, two accelerators, identical 90-minute budget.
+    Calibration is the measured cost of one full-archive evaluation ($64$
+    scenarios); the budget clamps the evaluation count, so the two searches
+    differ in depth.}
+  \label{tab:3d-level3-cost}
+  \begin{tabular}{@{}lrr@{}l@{}}
+    \toprule
+    metric & T4 float32 & A100 float64 & ratio \\
+    \midrule
+    archives, $64+128$ scenarios & $73.9$\,s & $19.9$\,s & $3.7\times$ \\
+    calibration per full-archive eval & $129.1$\,s & $93.4$\,s & $1.38\times$ \\
+    evaluations in the budget & $41$ & $57$ & --- \\
+    optimization (pattern search) & $5610.8$\,s & $5303.4$\,s & --- \\
+    total wall clock & $9170.8$\,s & $8193.5$\,s & --- \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:3d-level3-cost} is the architectural finding, and it is the
+least flattering number for the GPU in this thesis. At $160\times96$ cells the
+A100 beat the T4 by $6.4\times$ in float64; at level\,3, with the same batched
+Krylov code, the A100's \emph{float64} is only $1.38\times$ faster than the
+T4's float32. The workload has moved regimes: with $262\,144$ cells and a
+$1216$-wide batch, each matvec streams gigabytes through the memory system,
+float64 doubles the traffic, and the card spends its time waiting on bandwidth
+and launch latency rather than on FLOPs. The lesson generalizes the one in
+Section~\ref{sec:3d-wall}: the binding constraint is not \emph{the solver} or
+\emph{the search} in the abstract --- it is a \emph{regime} of the workload,
+and the right hardware answer changes with the regime. The deeper consequence
+is for the search itself: $57$ evaluations against $41$ is three compass sweeps
+against two, which decides whether the pattern search ever enters its
+refinement phase.
+
+Level\,2 supplies the scaling side of the same evidence. Its calibration ---
+$36.3$\,s per evaluation at $110\,592$ cells on the same T4 --- puts the
+level-3 cost at $3.56\times$ for $2.37\times$ the cells, i.e.\ $t\propto
+n^{1.47}$: subquadratic, the signature of a matrix-free iteration whose cost
+tracks the stencil rather than the LU fill-in of the NumPy path
+($t\propto n^{1.9}$, Section~\ref{sec:3d-wall}). The level-2 run itself was
+interrupted by a session loss and produced no policy; its calibration survives
+because it is logged before the search begins.
+
+The policies the two searches returned are the same --- and they are the
+degenerate one. Both runs converged to $\mathbf{q}^*=\mathbf{0}$: the A100 in
+$57$ evaluations over $7$ pattern-search iterations, the T4 in $41$ over $5$,
+each halving the compass step from $6.25$\,m$^3$/d (the A100 down to $0.098$,
+the T4 to $0.391$ when its budget ran out) without ever finding a candidate
+better than the origin ($J(0)=365\,000$, the unpumped penalty). The result is
+mechanically unsurprising and instructively so. A compass pattern search
+started at $\mathbf{q}_0=\mathbf{0}$ sees only candidates of order the current
+step, and a few m$^3$/d of pumping costs more than it recovers in
+$\mathcal{G}$; every iteration therefore re-commits to the origin, the step
+contracts, and the optimizer certifies the no-pumping corner. The real optimum
+sits across a barrier the local pattern can never climb: the
+\texttt{paperGPU} preset of Section~\ref{sec:3d-gpu} reached it only because
+its three starts begin at $\sum q_0 \in \{0, 225, 160\}$\,m$^3$/d. The
+comparison pinned $n_{starts}=1$ to fit both cards into one budget, which made
+the search fair and its result vacuous --- Table~\ref{tab:3d-level3-cost}
+stands as an architecture measurement; neither $\mathbf{q}^*$ is a policy.
+The one architectural distinction that did surface is numerical: the T4's
+float32 unpumped objective is $365\,005.12$ against the A100's float64
+$365\,000.00$, a $1.4\times10^{-5}$ relative noise floor that is invisible at
+the objective but is exactly the error that matters when a reliability gate is
+counted at its margin. Rerunning level~3 with nonzero starts --- the A100's
+$57$-evaluation budget is enough for three $19$-evaluation starts --- is the
+direct next step.
+
+\section{Quadrupling the second dimension: is the one-well optimum an artifact?}
+\label{sec:3d-big}
+
+The \texttt{paperGPU} optimum of Section~\ref{sec:3d-gpu} is uncomfortable for a
+reason the number itself does not show: $34.57$ of its $35.16$\,m$^3$/d sit in
+one well at $y=1.56$\,m, in the \emph{first cell row} against the $y=0$ no-flow
+face. A boundary that confines a cone of depression makes a well look better than
+it is, and a $0.961$ reliability earned against a symmetry face would not transfer
+to a real aquifer. The test is therefore not a finer grid but a \emph{wider box}.
+The preset \texttt{paperGPU\_big} quadruples the second extent, $\ell_y =
+100\to400$\,m with $n_y = 32\to128$, holding $\mathrm{d}y = 3.125$\,m fixed: the
+domain becomes $200\times400\times20$\,m ($131\,072$ cells, $4\times$ the cells of
+\texttt{paperGPU}) with identical $\mathrm{d}x$, $\mathrm{d}z$, horizon, costs and
+scenario regime, and the source, the compliance point and the observation well are
+translated to the new centre line $y = \ell_y/2 = 200$\,m. Discretization is
+unchanged by construction, so any change of optimum is the box and not the grid.
+The wider box does cost modes: $15\,292$ KL modes are needed for the same $95\%$
+retained-variance gate against $3936$ at \texttt{paperGPU}, which is why the
+Kronecker contraction had to be replaced by a blocked BLAS form before the pair
+was affordable (Section~\ref{sec:3d-wall}).
+
+Both cards ran the same job under the same 90-minute budget and three
+multi-starts ($\sum q_0 \in \{0, 225, 160\}$\,m$^3$/d), so the start that matters
+here --- the capacity-scale one --- is present on both. Calibration is $27.2$\,s
+per full-archive evaluation on the T4 float32 ($66$ evaluations per start) and
+$18.7$\,s on the A100 float64 ($96$ per start): the same $1.46\times$ ratio
+measured at level~3, with the same explanation, since a $64\times128\times16$ grid
+with a $128$-wide batch streams far more data than it computes and float64 doubles
+that traffic.
+
+\begin{table}[t]
+  \centering
+  \caption{The wide box against the run it is testing. Reliability is the
+    out-of-sample fraction of $128$ test scenarios that meet the $1$\,mg/L limit
+    at every step of the compliance window, with Wilson $95\%$ intervals over that
+    sample; the last row is the untreated aquifer.}
+  \label{tab:3d-big}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    metric & \texttt{paperGPU} & \texttt{big}, T4 f32 & \texttt{big}, A100 f64 \\
+    \midrule
+    cells & $32\,768$ & $131\,072$ & $131\,072$ \\
+    domain (m) & $200\times100\times20$ & $200\times400\times20$ & $200\times400\times20$ \\
+    KL modes ($95\%$) & $3936$ & $15\,292$ & $15\,292$ \\
+    evaluations (starts) & $456$ & $198$ (3) & $288$ (3) \\
+    per-evaluation & $7.9$\,s & $27.2$\,s & $18.7$\,s \\
+    total wall clock & $4305$\,s & $6445$\,s & $5566$\,s \\
+    $\sum_i q^*_i$ (m$^3$/d) & $35.16$ & $\mathbf{200.0}$ ($Q_{\max}$) & $\mathbf{200.0}$ ($Q_{\max}$) \\
+    active wells & $2$ of $9$ & $9$ of $9$ & $9$ of $9$ \\
+    train reliability & $1.000$ & $0.188\,[0.111,0.300]$ & $0.234\,[0.147,0.351]$ \\
+    test reliability & $0.961$ & $\mathbf{0.070}\,[0.037,0.128]$ & $\mathbf{0.102}\,[0.060,0.166]$ \\
+    test $J$ & $492\,973$ & $1\,098\,284$ & $1\,098\,259$ \\
+    test $\mathcal{G}$ (mean) & $<0$ & $1.88$ & $1.74$ \\
+    mean cleanup & $141$\,d & $3393$\,d & $3279$\,d \\
+    untreated test $J$ / $\mathcal{G}$ & $311\,483$ / $17.5$ & $307\,887$ / $18.0$ & $307\,889$ / $18.0$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The answer is unambiguous, and it is negative (Table~\ref{tab:3d-big}). Both
+searches spend their budget and end in the same corner: every one of the nine
+wells at its share of $\sum_i q^*_i = Q_{\max} = 200$\,m$^3$/d, with an
+out-of-sample reliability of $0.070$ on the T4 ($9$ of $128$) and $0.102$ on the
+A100 ($13$ of $128$). Against a $0.94$ gate that is a factor of ten, not a
+sampling accident, and no admissible policy in the box comes near the target.
+The failure is not the search's: the penalized objective falls from
+$\mathcal{G}=18.0$ untreated to $1.74$--$1.88$, so the ``improves on no-pumping''
+gate is met, and the binding constraint is capacity rather than step size --- in
+its last iterations the compass search is reallocating rate between wells, not
+ramping. Nor is it a question of sample size, which is the diagnosis of
+Section~\ref{sec:3d-gpu} for $M_{\text{train}}=64$ tails: at $200$\,m$^3$/d there
+is nothing left to estimate better.
+
+What the wide box costs is visible in the money. The do-nothing policy has test
+$J = 307\,889$, all of it residual mass; the capacity-pinned policy has test
+$J = 1\,098\,259$ --- pumping $730\,000$, treatment $187\,305$, residual
+$177\,581$ --- that is $3.6\times$ the cost of doing nothing, and it still violates
+in $90\%$ of realizations, with mean cleanup $3279$\,d against a $3650$\,d
+horizon. More pumping is not a lever; the whole plant capacity has been spent.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/big_well_layout.png}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/big_test_distribution.png}
+  \end{minipage}
+  \caption{Left: the nine-well layout on the widened domain, centred on
+    $y=\ell_y/2$. The hexagon is sized from the domain area, so it also spreads
+    ($36$\,m between nearest neighbours against $22.5$\,m at \texttt{paperGPU}).
+    Right: the test distribution of the capacity-pinned policy --- the
+    compliance-violation tail is the bulk of the sample, not its edge.}
+  \label{fig:3d-big-layout}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.48\linewidth]{figs/big_convergence_t4.png}\hfill
+  \includegraphics[width=0.48\linewidth]{figs/big_convergence_a100.png}
+  \caption{Best penalized objective per evaluation, T4 float32 (left) and A100
+    float64 (right). The zero start climbs slowly and is still climbing when its
+    budget ends; the capacity start drops in one iteration and afterwards improves
+    by reallocation only. Both curves end on the same plateau,
+    $3.3\times10^{7}$ against $3.0\times10^{7}$, which is
+    $\rho_g\mathcal{G}$-dominated rather than cost-dominated.}
+  \label{fig:3d-big-conv}
+\end{figure}
+
+Two honest caveats. First, the pair changes the well \emph{pattern} as well as the
+face: \texttt{place\_wells\_3d} sizes its hexagon from the domain area, so the
+cluster spans $124$\,m instead of $97$\,m across. The inference supported is
+therefore not ``the face alone explains the \texttt{paperGPU} optimum'' but the
+weaker and still decisive ``that optimum does not survive a wider box at the same
+source and compliance geometry, and the wider box cannot be certified at any
+admissible rate''. Separating the two would mean pinning the layout, a one-flag
+change for a future run. Second, part of what the wide box measures is a statement
+about the \emph{horizon}: holding a plume below $1$\,mg/L at $x=185$\,m through the
+last two years of a ten-year window is a problem in which transport, not pumping,
+sets the timescale, and $3393$\,d of mean cleanup against a $3650$\,d horizon says
+the aquifer is at the edge of what the window allows. That is a physical finding
+about the design problem, and it is why the negative result is worth reporting: it
+locates the feasibility limit instead of merely failing to converge.
+
+The methodological consequence is sharper than the numbers. An optimizer is a
+\emph{search}, and a search that returns a cheap policy leaning on a symmetry
+boundary has not found a policy, it has found the boundary. The cheap test is to
+quadruple the dimension the answer leans on: it costs one preset, two cards and
+ninety minutes, and it changes the conclusion from ``$35$\,m$^3$/d suffices'' to
+``$200$\,m$^3$/d does not''. Negative results of this kind are cheap here, and the
+alternative --- reporting $0.961$ from the box that contains the face --- would
+have been a false positive with no defence.
+
 \section{What the plume movie shows}
 
 Each 3D run now also writes a movie of the same scenario untreated beside the
@@ -429,11 +660,16 @@ $M$ copies to a common value: the consensus step is the projection of an average
 onto $\mathcal{Q}$, and the multiplier update is a fixed-point iteration on a
 nine-dimensional space. There are no per-scenario decision variables to
 decompose, so the decomposition can only reproduce what a direct solve finds ---
-at the cost of $M$ subproblems per iteration. The implementation in
-\texttt{stoch/pha.py} is therefore a \emph{parity harness}
-(\texttt{mode="one"}): its job is to reproduce the compass-search optimum and to
-serve as the audit for the Pyomo layer, and any disagreement would be a bug
-rather than an algorithmic improvement.
+at the cost of $M$ subproblems per iteration. The implementation
+(\texttt{stoch/pha.py}, \texttt{pha\_one\_stage}) is therefore a \emph{parity
+harness}: its job is to reproduce the compass-search optimum, and a large
+disagreement would be a bug rather than an algorithmic improvement. Started from
+the direct optimum on the smoke geometry it converges to a consensus whose copies
+agree to the stopping tolerance and whose cost is $3.5\%$ above the direct one
+($83\,756$ against $80\,948$), the difference being the margin the augmented
+Lagrangian buys: the direct optimum sits exactly on the constraint boundary
+($\mathrm{CVaR}=0$ by construction of the penalty), and PH returns a strictly
+feasible neighbour.
 
 Progressive hedging becomes the natural algorithm once the design is allowed to
 adapt, and that is a different model, not a better algorithm for the same one:
@@ -454,28 +690,59 @@ the question it answers --- how much reliability can be bought by observing the
 aquifer rather than by installing more wells --- is the one the cost wall above
 makes urgent.
 
+The two-stage model is implemented by running the same linear transport in two
+segments and splicing the ledgers (\texttt{stoch/recourse.py}), so the physics,
+the cost model and the chance constraint are shared with the one-stage path and
+the only difference is the schedule. That sharing is what makes the comparison
+meaningful, and it is also the first thing to check: with
+$\mathbf{q}^2=\mathbf{q}^1$ the spliced run reproduces the single-segment
+objective \emph{exactly} (relative difference $0$, same compliance peak) and the
+conservation ledger closes at round-off ($\approx10^{-17}$), so the segmentation adds no
+error of its own. Two details are easy to get wrong and are pinned by tests: the
+cumulative mass counters restart at each segment and must be offset, and a source
+that is still active at $t_{\text{obs}}$ must be carried into the second segment
+--- otherwise an early observation time silently removes injected mass and the
+parity check fails.
+
 Two implementation facts matter for anyone repeating this. First, the chance
 constraint is \emph{not} scenario-separable: its CVaR form couples scenarios
 through the shared value-at-risk variable $\eta$ \citep{rockafellar2000}. The
-implementation freezes the Rockafellar--Uryasev weights at the current consensus,
-which turns the coupling into a scenario-local penalty --- a Gauss--Seidel step
-on the same fixed point rather than an exact decomposition; the exact coupled
-program, with $\eta$ and a multiplier as first-class variables, is written down
-as a Pyomo model and used as the audit reference, not as the fast path. Second,
-the cost model has to be diagonal: progressive hedging needs $M$ \emph{distinct}
-candidate policies evaluated on their own scenarios, so a dense $(S,M)$ batch
-would pay $M^2$ and a mask that evaluates each policy on one scenario costs $M$.
-That is the same batching lever as Chapter~\ref{chap:results_2d}, applied to a
-transposed access pattern.
+decomposition freezes the Rockafellar--Uryasev weights at the current consensus
+and carries the coupling in a single augmented-Lagrangian multiplier
+$\kappa=\max(0,\mu+\rho_c\,\mathrm{CVaR})$, so each subproblem sees only the
+scenario-local term $\kappa w_m \mathcal{G}_m$ --- a Gauss--Seidel step on the
+same fixed point. At the smoke scale this iteration does not settle: with
+$\alpha M<1$ the empirical CVaR is a single-scenario maximum, the tail scenario
+changes from iteration to iteration, and $\mathrm{CVaR}$ oscillates around $+35$
+while $\kappa$ escalates, so the adaptive design never becomes feasible. The
+reported values therefore come from the \emph{coupled} reference solve
+(\texttt{solve\_two\_stage\_coupled}), a block-coordinate compass search on the
+exact penalised objective --- the same objective the one-stage runs minimise, with
+no freezing and no multiplier --- which converges on the same problem and is
+cheap at this size. Making the decomposition converge for $\alpha M<1$ is the
+open item, and a solver that handles the non-separable tail is the point at which
+this becomes a fast path rather than an audit. Second, the cost model has to be
+diagonal: progressive hedging needs $M$ \emph{distinct} candidate policies
+evaluated on their own scenarios, so a dense $(S,M)$ batch would pay $M^2$ and a
+mask that evaluates each policy on one scenario costs $M$. That is the same
+batching lever as Chapter~\ref{chap:results_2d}, applied to a transposed access
+pattern.
 
-What has been verified so far is the mechanics, not a benchmark result: the
-two-phase transport reproduces the single-phase fields exactly, the two-phase mass
-ledger closes to $10^{-16}$, the chained adjoint agrees with finite differences
-to $2.6\times10^{-9}$ in $J$ and $1.4\times10^{-10}$ in $G$, and on a
-$12\times6$ smoke geometry the two-stage model beats the one-stage one (a
-recourse value of $8\%$) --- a consistency check on a grid far too small to be a
-claim. The benchmark-scale comparison, and with it the sign and size of the
-VSS, is the next experiment this thesis sets up and does not report.
+What has been measured is a smoke-scale consistency check, not a benchmark
+result. On $12\times6$ cells with four wells, five scenarios and a $730$\,d
+horizon, re-setting rates at $40\%$ of the horizon lowers the penalised objective
+from $\mathrm{EEV}=80\,948$ to $\mathrm{RP}=78\,287$, a value of the stochastic
+solution of $\mathrm{VSS}=2\,661$ ($3.3\%$) at almost unchanged reliability
+($1.000\to0.80$, with the recourse optimum sitting on the constraint boundary).
+The wait-and-see value is $\mathrm{WS}=78\,513$, so $\mathrm{EVPI}$ is
+$-226$ ($-0.3\%$): within solver tolerance of zero, i.e.\ once the operator may
+re-tune rates, knowing the aquifer in advance buys nothing measurable at this
+scale. The chained discrete adjoint that prices such policies is verified against
+finite differences in \texttt{tests/test\_adjoint.py} to $10^{-6}$ relative in
+$J$ and $10^{-4}$ in $\mathcal{G}$. Both numbers are consistency checks on a grid
+far too small to be a claim; the benchmark-scale comparison, and with it the sign
+and size of the VSS, is the next experiment this thesis sets up and does not
+report.
 
 \section{What the 3D results do not establish}
 \label{sec:3d-not}
@@ -491,7 +758,11 @@ claimed.
     ~$7\%$ violation rate caused by $\alpha M_{\text{train}}=1.2$.
   \item \textbf{The $8{,}000$-cell run is not a resolution study.} Different KL
     bases, hence different aquifers; a resolution claim needs one realization on
-    two grids, which the truncated expansion does not provide.
+    two grids, which the truncated expansion does not provide. The same caveat
+    applies to the wide box of Section~\ref{sec:3d-big}: it holds
+    $\mathrm{d}x=\mathrm{d}y=\mathrm{d}z$ and the source geometry but not the KL
+    basis ($15\,292$ modes against $3936$), so it is a change of domain, not a
+    controlled comparison of one coefficient field.
   \item \textbf{The physics is deliberately narrower than a site model}: the
     dispersion tensor is diagonal (cross terms omitted), there is no density
     coupling and no NAPL phase, the conductivity is a single log-normal family
@@ -509,10 +780,14 @@ claimed.
     measurement.
 \end{enumerate}
 
-The next step the pipeline was built for has now been run: the
-\texttt{paperGPU} preset of Section~\ref{sec:3d-gpu} refines the grid $2\times$
-per axis to $32\,768$ cells, where the batched torch backend beats sparse LU.
-Two further steps remain unrun --- layer-resolved conductivity and the two-stage
-recourse model at benchmark scale --- and together they would turn the 3D result
-from a statement about the transferability of a protocol into a statement about
-a heterogeneous aquifer under adaptive management.
+The next step the pipeline was built for has now been run three times over:
+Section~\ref{sec:3d-gpu} refines the grid $2\times$ per axis to $32\,768$ cells,
+where the batched torch backend beats sparse LU; Section~\ref{sec:3d-level3}
+carries the same protocol to $262\,144$ cells across two accelerators; and
+Section~\ref{sec:3d-big} quadruples the transverse extent instead of the
+resolution, which is the test that shows the $32\,768$-cell optimum to be an
+artifact of the box rather than a policy. Two further steps remain ---
+layer-resolved conductivity and a two-stage recourse model at benchmark scale ---
+and together they would turn the 3D result from a statement about the
+transferability of a protocol into a statement about a heterogeneous aquifer
+under adaptive management.

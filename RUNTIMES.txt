@@ -396,3 +396,240 @@ LAUNCH FOOTGUNS HIT THIS SESSION
     stayed healthy -- poll with `colab download` of run.log, not `colab exec`.
   * `_make_plots` crashed on the torch path after a successful search (fixed):
     a complete run had metrics+policy+movie but no figures and no zip.
+
+LEVEL3 ARCHITECTURE COMPARISON (2026-11-28)
+-------------------------------------------
+Goal: run the SAME level3 job on two different GPU architectures in parallel
+and keep the run log for the paper.  Level3 is the largest preset of the
+paperGPU family: 128x64x32 = 262,144 cells (1.6 x 1.6 x 0.6 m), nsteps=100,
+M_train=64 / M_test=128, n_kl=7784 (95.0%), 9 partially penetrating wells,
+n_starts=1, budget 90 min, batched torch backend, same seeds/layout in both
+runs.  Only the accelerator and the dtype differ:
+
+  run A (T4   / float32): out3d_colab/run_paperGPU_level3
+                           first session run-ebf3ce (reclaimed mid-run, see
+                           ops notes) -> RELAUNCHED as session run-0e2bdd at
+                           14:21:59 GMT with --config out3d_colab/colab_t4.json
+  run B (H100 / float64): NOT POSSIBLE -- backend rejects H100 instantly:
+                          "You may not have quota or entitlement for this
+                          accelerator on your account."  (10/10 attempts, ~6 s
+                          each, all rejected -- not capacity, entitlement.)
+  run C (A100 / float64): out3d_colab/run_paperGPU_level3_A100f64 -- assigned via
+                          a detached retry loop (A100 503s intermittently, see
+                          below).  Session run-3a3d03, started 14:04:16 GMT.
+
+Rationale for the dtype split: per the 2026-11-18 A100 findings, the A100 only
+pays off in float64 (6.4x over a T4); in float32 it is launch-bound and ~ties
+the T4.  So the cross-architecture pairing T4/float32 vs A100/float64 is the
+informative one; H100 would have been the float64 card with the most headroom.
+
+Launch commands (both through SCRIPTS/run_papergpu_colab.py):
+  python SCRIPTS/run_papergpu_colab.py --auth oauth2 --gpu T4 --dtype float32 \
+      --budget 90 --keep -- --preset paperGPU_level3 --n-starts 1 \
+      --out out3d_colab/run_paperGPU_level3
+  python SCRIPTS/run_papergpu_colab.py --auth oauth2 --gpu A100 --dtype float64 \
+      --budget 90 --keep -- --preset paperGPU_level3 --n-starts 1 \
+      --out out3d_colab/run_paperGPU_level3_A100f64
+
+PROVISIONING/OPERATIONS FINDINGS (this session)
+  * H100: instant, explicit backend rejection (entitlement, not capacity).
+    The colab CLI lists H100 in --gpu choices, but this account cannot get one.
+  * A100: entitled (an assign GET returned acc=a100 at 10:15 local and A100
+    ran on 2026-11-18), but the assign endpoint 503s (Service Unavailable)
+    for long stretches.  First orphan attempt: 503 -> retry 10 s later -> card.
+    Later: 5+ attempts x 3.5 min all 503.  Fix: detached retry loop
+    out3d_colab/launch_a100_f64.bat (20 attempts, 150 s apart, exits as soon
+    as "Executing" appears in the driver logs).
+  * SESSION REGISTRY CLOBBERING (cost a run): the colab CLI keeps ONE session
+    per --config state file.  When the A100 driver registered run-3a3d03 in
+    ~/.config/colab-cli/sessions.json it DROPPED the T4 entry (run-ebf3ce),
+    and the backend then showed only the A100 assignment: the T4 VM had been
+    reclaimed after its local driver died (~10:15-10:20, concurrent CLI
+    processes suspected) because a disconnected --keep VM is reaped.
+    The T4 run had completed only 10/41 evals (it=1, best 365005, still the
+    q0=0 start) -- no usable result.  RELAUNCHED as run <tbd> with
+    run_papergpu_colab.py --config out3d_colab/colab_t4.json so each
+    concurrent run has its own registry file.  Lesson: one --config file PER
+    concurrent run; a driver death == a dead run (keep the driver alive, or
+    expect the VM to be reclaimed).
+  * Busy-kernel semantics: `colab ls` works against a busy kernel
+    (server-side /api/contents), `colab exec` QUEUES until the kernel goes
+    idle -- a 90 s exec timeout is not evidence the VM died (GET
+    /api/kernels/<id> -> 200 proved it alive).  Paths on the VM need the
+    `content/` prefix: `colab ls content/out3d_colab/...`.
+  * The wrapper now accepts --config (COLAB_CONFIG) and passes it through;
+    the launcher .bats also grep BOTH driver.log and driver.err for
+    "Executing" (that line goes to stderr).
+  * Windows detach for parallel runs: `nohup ... &` dies with the launching
+    shell; use PowerShell `Start-Process -WindowStyle Hidden` on a .bat
+    (launchers kept in out3d_colab/launch_*.bat).
+
+RESULT TABLE (both runs complete; VMs reclaimed before the zips could be
+            downloaded -- see FINAL OUTCOME below)
+  metric                                T4 float32        A100 float64
+  ------------------------------------  ----------------  ------------------
+  archives (64+128 scenarios)           73.9 s            19.9 s   (3.7x)
+  calibration per full-archive eval     129.114 s         93.442 s (1.38x)
+  evals allowed by the 90-min budget    41 (400 -> 41)    57 (400 -> 57)
+  optimization (pattern search)         5610.8 s          5303.4 s
+  wall clock (total, VM side)           9170.8 s          8193.5 s
+  q* (m3/d)                             all zeros         all zeros
+  train J / test J                      365005.12/365003  365000.00/365000
+  test reliability (gate 0.94)          1.000 (vacuous)   1.000 (vacuous)
+  mass balance                          <=1% (pass)       <=1% (pass)
+  gates                                 pass (vacuous)    pass (vacuous)
+
+FINAL OUTCOME (2026-11-28, both runs landed)
+  * BOTH searches returned the degenerate q*=0 corner.  A100: 57 evals over
+    7 iterations (step 6.25 -> 0.0977), best stuck at 365000.00.  T4: 41
+    evals over 5 iterations (step 6.25 -> 0.391), best stuck at 365005.12.
+    Cause: n_starts=1 with q0=0.  A compass pattern search from the origin
+    sees only step-sized candidates; a few m3/d costs more than it recovers
+    in G, so every iteration re-commits to q=0 and the step contracts.  The
+    real optimum sits across a barrier the local pattern cannot cross; the
+    successful runs reached it only via nonzero starts (run_paperGPU used
+    q0 sums {0, 225, 160}).  Lesson: budget-clamping max_evals is fine, but
+    NEVER budget-clamp n_starts to 1 from the zero start -- you pay for a
+    run that can only certify do-nothing.
+  * dtype datum from the degenerate point itself: float32's unpumped J is
+    365005.12 vs float64's 365000.00 (1.4e-5 relative) -- the f32 noise
+    floor, invisible at the objective, is exactly the error that matters at
+    a marginal reliability gate.
+  * The cost side of the comparison stands and matches the 2026-11-18 A100
+    notes: archives 3.7x faster on A100, per-eval only 1.38x (memory-bound
+    regime at 262k cells x 1216 batch), 57 vs 41 evals in the same budget.
+  * ARTIFACT LOSS: both VMs were reclaimed before the result zips could be
+    downloaded (--keep does not survive driver exit + idle; the CLI pruned
+    both sessions server-side).  All result numbers above are from the
+    streamed driver logs, which is why the table is complete; metrics.json,
+    policy.json and figures from the VMs are gone.  If the figures are ever
+    needed, re-render locally (SCRIPTS/movie3d_from_policy.py style paths)
+    or rerun with a nonzero start, which is the recommended next step anyway.
+  * Recommended rerun: A100 float64, --n-starts 3 (q0 sums e.g. {0, 160,
+    225} as in run_paperGPU) -- the 57-eval budget is ~3x19, enough for one
+    sweep each; expect ~92 min wall.  T4 float32 twin optional; the
+    per-eval ratio is already pinned by calibration.
+
+
+PAPERGPU_BIG: QUADRUPLED SECOND DIMENSION (2026-11-29)
+------------------------------------------------------
+Motivation.  In the paperGPU optimum (64x32x16, ly=100 m) the dominant well
+sits at y = 1.56 m -- literally the first cell row against the y = 0 no-flow
+face -- and that one-well basin is the "fragile" one (test reliability 0.961,
+0.914 at M_train=64 from a different seed family, refusing to switch to the
+4-well basin even at M_train=256).  A well pressed against a symmetry face is
+a classic boundary artifact: the search exploits the face rather than the
+physics.  paperGPU_big removes the face.
+
+Preset (PRESETS["paperGPU_big"]):
+    grid      64 x 128 x 16 = 131,072 cells  (4x paperGPU)
+    domain    200 x 400 x 20 m   (ly quadrupled, 100 -> 400 m)
+    cells     dx = dy = 3.125 m, dz = 1.25 m  (dy held fixed: the box grew,
+              the resolution did not -- an extent change, not a refinement)
+    source    (30, 200, 10) m; compliance (185, 200, 10) m -- both re-centred
+              on ly/2 by build_config, so a preset that changes ly keeps the
+              plume in the middle of the box (y-position is a pure translation)
+    KL        95% of log-K variance needs n_kl = 15,292 (cap 16,384)
+    memory    batch_chunk=2 (B = 128 candidate-scenario pairs), flow_chunk=8
+    rest      nsteps=100 (10 y), M_train/M_test = 64/128, n_starts=3,
+              n_wells=9, q_max=50, Q_max=200, budget 90 min
+
+Why n_kl explodes: the separable KL keeps a fixed *fraction* of the log-K
+variance, and variance scales with domain volume, so a 4x longer y-domain
+admits ~4x as many modes above the same relative cutoff (3,936 -> 15,292).
+
+Speedup required before launch: KL3D.log_field was an einsum
+('l,lz,ly,lx->zyx') that narrates the mode loop; at n_kl=15,292 x 131,072
+cells that costs 16-19 s PER SCENARIO, i.e. ~30-60 min of the run spent
+building K before any transport.  Rewritten as a blocked BLAS contraction
+(T[l] = py[l] (x) px[l], U[l] = c_l pz[l], G += U^T T, 64 MB blocks): same
+sum, reassociated, so results agree to 2.6e-14 relative.  Measured
+(min of 3, this machine):
+
+    grid              n_kl    einsum    BLAS
+    64x32x16             3936    0.93 s   0.04 s   (23x)
+    64x128x16 ly=100     5586    5.55 s   0.22 s   (25x)
+    64x128x16 ly=400    15292   18.85 s   0.79 s   (24x)
+
+All 267 repo tests pass after the change.
+
+Validation before spending GPU units:
+  * paperGPU and paperGPU_level3 build_config output is bit-identical before
+    and after the domain plumbing (source/compliance/obs y = ly/2 = 50 m).
+  * reduced-grid CPU run (32x64x8, ly=400): wells re-centre on y=200, KL
+    n_kl=5548 at 0.950, chunked transport, both multi-starts, movie and
+    metrics all exercised end to end.
+  * full-grid CPU (131,072 cells) is GPU-class only: a local torch-CPU probe
+    with M=4 did not finish inside 30 min.  No local full-grid numbers.
+
+Parallel runs launched (separate --config state files, see the 2026-11-28
+session-registry finding):
+
+  run A  T4 float32   out3d_colab/run_paperGPU_big_t4f32   (colab_t4.json)
+         session run-50453d, Session READY on attempt 1, started 19:44:52 GMT
+  run B  A100 float64 out3d_colab/run_paperGPU_big_a100f64 (colab_a100.json)
+         session run-9b7cfe -- attempt 1 hit one 503 on /assign, retried
+         inside the same driver invocation, started 19:49:29 GMT
+
+Same accelerator/dtype as simulation 2 for run A, so the grid is the only
+change; run B is the architecture twin at the new grid.
+
+RESULT -- both runs pinned at capacity and still failed the gate
+
+  metric                    paperGPU (32k)   big T4 f32 (131k)  big A100 f64 (131k)
+  q* total (m3/d)            35.16            200.00 (cap)        200.00 (cap)
+  active wells               2 of 9           9 of 9              9 of 9
+  evals (x starts)           456              198                 288
+  per-eval s                 7.877            27.215              18.656
+  wall s                     4305.4           6445.2              5566.2
+  train reliability          1.000            0.1875 [.111,.300]  0.2344 [.147,.351]
+  test  reliability          0.961            0.0703 [.037,.128]  0.1016 [.060,.166]
+  test mean_J                492973           1 098 284.5         1 098 259.3
+  test mean_G (creg viol.)   -                    1.878               1.742
+  mean cleanup d             141.2            3393                3279
+  no-pump test J             -                307 887.1           307 889.2
+  optimized/no-pump J ratio  -                3.57x               3.57x
+
+Wilson 95% intervals use the exact test counts (9/128, 13/128, 12/64, 15/64).
+
+Readings:
+
+  * The gate fails for physics, not for search.  The compass search does
+    improve the penalized objective (test mean_G 18.0 -> 1.74 A100 / 1.88 T4,
+    so the gate optimization_improved_vs_no_pump is True), and both runs
+    saturate Q_max = 200 m3/d with all nine wells active, so neither the search
+    nor the pump budget is what limits certification.  No admissible policy in
+    this box satisfies the constraint at T = 3650 d, alpha = 0.05.
+  * Capacity buys almost nothing.  The do-nothing baseline has test J 307 889
+    (all residual); the capacity-pinned policy has test J 1.098e6 (pump 730 000,
+    treatment 187 000, residual 178 000) -- 3.57x the cost of doing nothing --
+    and still violates in 90% of test realisations, with mean cleanup 3 279 d
+    against a 3 650 d horizon.  Reliability ~0.1 means one realisation in ten
+    complies.
+  * The paperGPU success is a boundary artifact, now demonstrated rather than
+    argued.  paperGPU's optimum puts 34.57 of its 35.16 m3/d into one well at
+    y = 1.56 m, i.e. in the first cell row against the y = 0 no-flow face,
+    where that face confines the cone of depression.  Quadrupling ly removes
+    the face, and 5.7x more pumping buys 0.070 instead of 0.961.
+  * dtype is not the story.  float64 (A100) and float32 (T4) agree within the
+    Wilson bands of their own 128-scenario samples (0.102 vs 0.070 overlap
+    marginally; both are ~10x below the gate), and the J values differ by
+    2.5e-5 relative -- the same noise floor measured at level 3.
+  * Cost.  A100 f64 is 1.46x faster per evaluation than T4 f32 (18.656 vs
+    27.215 s), continuing the level-3 pattern that the batched Krylov solve is
+    memory-bound, not FLOP-bound, so float64 throughput does not carry over.
+    Krylov iterations per solve: 23.5 (A100 f64, rtol 1e-11) vs 10.6 (T4 f32,
+    rtol 1e-5); worst residuals 1.0e-11 and 1.0e-5.
+
+Artifacts: this is the first multi-run GPU pair whose zips were recovered --
+both VMs were still alive under --keep after the drivers exited, and
+colab3d_results.zip was downloaded before reclamation (metrics.json,
+policy.json, run_config.json, three figures each).  The movie still fails
+inside the run (no __file__ on Colab): re-render locally with
+  python SCRIPTS/movie3d_from_policy.py --run out3d_colab/run_paperGPU_big_t4f32 --stride 2
+
+Search trajectories (why capacity is the endpoint): start 2 (q0 = 225) jumps to
+sum_q = 200 in one iteration and then only reallocates, improving f from 4.68e7
+to 3.64e7 (A100) / 3.97e7 (T4); start 3 (q0 = 160) overtakes it late (3.13e7 /
+3.31e7).  At capacity the compass search spends its remaining evaluations
+moving rate between wells, which is why both dtypes land on the same corner.

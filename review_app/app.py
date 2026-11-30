@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Local Flask dashboard for the paperGPU Colab run.
+"""Local Flask dashboard for the level-3 Colab runs.
 
-Watches the *live* ``colab run`` log (``out3d_colab/run_paperGPU_level3/``)
-plus the already-validated run (``out3d_colab/run_paperGPU/``) and the NumPy
-``splu`` verification (``verify_splu.json``), and renders a single self-refreshing
-page: session status, optimization progress, the last log lines, the numpy-vs-torch
-comparison, and the 1D-slice figures once they land.
+Watches the *live* ``colab run`` driver logs of every concurrent run
+(``out3d_colab/*.driver.log``), plus the already-validated run
+(``out3d_colab/run_paperGPU/``) and the NumPy ``splu`` verification
+(``verify_splu.json``), and renders a single self-refreshing page: one card
+per run (phase, optimizer progress, calibration, log tail), the Colab session
+registry (read from the session JSON files -- NO ``colab`` CLI calls, so the
+dashboard can never race a live driver), the numpy-vs-torch comparison, and
+the 1D-slice figures once they land.
 
 Run::
 
     python review_app/app.py            # http://127.0.0.1:5000
     python review_app/app.py --port 5057
 
-No Colab credentials are needed -- the page only reads local files; the optional
-"session" card shells out to ``colab sessions`` and degrades gracefully if the
-CLI or credentials are absent.
+No Colab credentials are needed.  Runs are declared in the RUNS table below;
+add a row per concurrent launch (each launch gets its own --config state file,
+which is exactly what the RUNS entries mirror).
 """
 
 from __future__ import annotations
@@ -22,8 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import re
-import shutil
-import subprocess
 import time
 from pathlib import Path
 
@@ -31,9 +32,54 @@ from flask import Flask, abort, jsonify, render_template_string, send_from_direc
 
 ROOT = Path(__file__).resolve().parent.parent
 CURRENT = ROOT / "out3d_colab" / "run_paperGPU_slices"       # slices / figures content
-LIVE = ROOT / "out3d_colab" / "run_paperGPU_level3"          # the live optimization log
 VALIDATED = ROOT / "out3d_colab" / "run_paperGPU"            # the validated run
 VERIFY = VALIDATED / "verify_splu.json"
+
+# ---------------------------------------------------------------------------
+# run table: one entry per concurrent `colab run` launch
+# ---------------------------------------------------------------------------
+
+_DEFAULT_STATE = Path.home() / ".config" / "colab-cli" / "sessions.json"
+
+RUNS = [
+    {
+        "name": "T4 f32 \u00b7 paperGPU_big",
+        "log": ROOT / "out3d_colab" / "big_t4.driver.log",
+        "statefile": ROOT / "out3d_colab" / "colab_t4.json",
+        "out": ROOT / "out3d_colab" / "run_paperGPU_big_t4f32",
+        "config_note": "64x128x16, ly=400 m; --config colab_t4.json",
+    },
+    {
+        "name": "A100 f64 \u00b7 paperGPU_big",
+        "log": ROOT / "out3d_colab" / "big_a100.driver.log",
+        "statefile": ROOT / "out3d_colab" / "colab_a100.json",
+        "out": ROOT / "out3d_colab" / "run_paperGPU_big_a100f64",
+        "config_note": "64x128x16, ly=400 m; --config colab_a100.json",
+    },
+    {
+        "name": "A100 f64 \u00b7 level3",
+        "log": ROOT / "out3d_colab" / "a100_f64.driver.log",
+        "statefile": _DEFAULT_STATE,
+        "out": ROOT / "out3d_colab" / "run_paperGPU_level3_A100f64",
+        "config_note": "default sessions.json",
+    },
+    {
+        "name": "T4 f32 \u00b7 level3 (relaunch)",
+        "log": ROOT / "out3d_colab" / "t4_f32_relaunch.driver.log",
+        "statefile": ROOT / "out3d_colab" / "colab_t4.json",
+        "out": ROOT / "out3d_colab" / "run_paperGPU_level3",
+        "config_note": "--config out3d_colab/colab_t4.json",
+    },
+    {
+        "name": "T4 f32 \u00b7 level3 (first attempt, dead)",
+        "log": ROOT / "out3d_colab" / "run_paperGPU_level3" / "colab_run.log",
+        "statefile": None,
+        "out": ROOT / "out3d_colab" / "run_paperGPU_level3",
+        "config_note": "driver died 10:15, VM reclaimed \u2014 superseded",
+    },
+]
+
+STALE_AFTER_S = 15 * 60   # a log not touched for 15 min is flagged stale
 
 app = Flask(__name__)
 
@@ -66,6 +112,9 @@ Q_RE = re.compile(r"q\* = \[([^\]]*)\].*total ([\d.eE+-]+) m3/d, (\d+) active")
 J_RE = re.compile(r"train J = ([\d.eE+-]+)\s+test J = ([\d.eE+-]+)")
 REL_RE = re.compile(r"test reliability = ([\d.eE+-]+)\s+mean cleanup = ([\d.eE+-]+) d")
 DONE_RE = re.compile(r"results -> (\S+)\s+\(([\d.eE+-]+)s\)")
+ARCH_RE = re.compile(r"archives ready: \d+ train / \d+ test scenarios in ([\d.eE+-]+)s")
+CAL_RE = re.compile(r"calibration: ([\d.eE+-]+)s per full-archive evaluation")
+BUDGET_RE = re.compile(r"clamps max_evals (\d+) -> (\d+)")
 
 
 def _phase(lines: list[str]) -> str:
@@ -87,14 +136,16 @@ def _phase(lines: list[str]) -> str:
     return "starting"
 
 
-def _parse_log() -> dict:
-    lines = _tail(LIVE / "colab_run.log", 200)
+def _parse_log(path: Path) -> dict:
+    lines = _tail(path, 400)
     last_opt = None
     last_ms = None
     slices_seen: list[str] = []
     q_star = total = active = None
     train_j = test_j = reliability = cleanup = None
     done_dir = wall_s = None
+    archives_s = calibration_s = None
+    budget_req = budget_clamped = None
 
     for ln in lines:
         m = OPT_RE.search(ln)
@@ -126,13 +177,34 @@ def _parse_log() -> dict:
         if m:
             done_dir = m.group(1)
             wall_s = float(m.group(2))
+        m = ARCH_RE.search(ln)
+        if m:
+            archives_s = float(m.group(1))
+        m = CAL_RE.search(ln)
+        if m:
+            calibration_s = float(m.group(1))
+        m = BUDGET_RE.search(ln)
+        if m:
+            budget_req = int(m.group(1))
+            budget_clamped = int(m.group(2))
+
+    stale = False
+    try:
+        if path.exists():
+            stale = (time.time() - path.stat().st_mtime) > STALE_AFTER_S
+    except OSError:
+        stale = True
 
     return {
         "phase": _phase(lines),
-        "log_tail": _tail(LIVE / "colab_run.log", 24),
+        "stale": stale,
+        "log_tail": _tail(path, 12),
         "opt": last_opt,
         "multistart": last_ms,
         "slices_seen": slices_seen,
+        "calibration_s": calibration_s,
+        "archives_s": archives_s,
+        "budget": {"requested": budget_req, "clamped": budget_clamped},
         "summary": {
             "q_star": q_star, "total_pumping": total, "active_wells": active,
             "train_j": train_j, "test_j": test_j,
@@ -143,30 +215,27 @@ def _parse_log() -> dict:
     }
 
 
-# cached (slow) colab session listing
-_SESS_CACHE = {"ts": 0.0, "data": None}
-
-
-def _colab_sessions() -> list[dict]:
-    now = time.time()
-    if now - _SESS_CACHE["ts"] < 60:
-        return _SESS_CACHE["data"] or []
-    colab = shutil.which("colab")
-    out = []
-    if colab:
-        try:
-            r = subprocess.run([colab, "--auth", "oauth2", "sessions"],
-                               capture_output=True, text=True, timeout=60,
-                               cwd=ROOT)
-            for ln in r.stdout.splitlines():
-                if "[" in ln and "]" in ln:
-                    name = ln.split("]")[0].lstrip("[")
-                    rest = ln.split("]", 1)[1]
-                    out.append({"name": name, "detail": rest.strip()})
-        except (OSError, subprocess.TimeoutExpired):
-            out = []
-    _SESS_CACHE["ts"] = now
-    _SESS_CACHE["data"] = out
+def _sessions() -> list[dict]:
+    """Read session registries from the per-run state files (no CLI calls)."""
+    out: list[dict] = []
+    seen_files: set[str] = set()
+    for run in RUNS:
+        sf = run.get("statefile")
+        if not sf or str(sf) in seen_files:
+            continue
+        seen_files.add(str(sf))
+        data = _read_json(sf)
+        if not data:
+            continue
+        for name, s in data.items():
+            out.append({
+                "name": name,
+                "accelerator": s.get("accelerator", "?"),
+                "shape": s.get("machine_shape", "?"),
+                "running": s.get("running") or "idle",
+                "source": sf.name,
+                "run_label": run["name"],
+            })
     return out
 
 
@@ -316,14 +385,22 @@ def _slice_images() -> list[dict]:
 
 
 def _state() -> dict:
-    log = _parse_log()
+    runs = []
+    for run in RUNS:
+        entry = dict(run)
+        entry.pop("statefile", None)
+        entry["log_file"] = run["log"].name
+        entry["log"] = str(run["log"])
+        entry["out"] = str(run.get("out", ""))
+        entry["parse"] = _parse_log(run["log"])
+        runs.append(entry)
     cur = _read_json(CURRENT / "metrics.json")
     val = _read_json(VALIDATED / "metrics.json")
     ver = _read_json(VERIFY)
     return {
         "now": time.strftime("%Y-%m-%d %H:%M:%S"),
-        "sessions": _colab_sessions(),
-        "run": log,
+        "sessions": _sessions(),
+        "runs": runs,
         "current_metrics": _compact_opt(cur) if cur else None,
         "validated_metrics": _compact_opt(val) if val else None,
         "verify": _verify_rows(ver, val),
@@ -340,7 +417,7 @@ HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="10">
-<title>paperGPU review</title>
+<title>level3 runs \u00b7 review</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:#101418;
@@ -362,59 +439,78 @@ HTML = """<!doctype html>
   .b-run { background:#1f6feb33; color:#58a6ff; }
   .b-done { background:#23863633; color:#3fb950; }
   .b-wait { background:#6e768133; color:#8b949e; }
+  .b-stale { background:#9e6a0333; color:#d29922; }
   img { max-width:100%; border:1px solid #30363d; border-radius:8px; margin:4px 0; }
   .fig { margin-bottom:18px; }
   .fig .cap { font-size:12px; color:#8b949e; margin-top:2px; }
 </style>
 </head>
 <body>
-<h1>paperGPU review</h1>
-<div class="sub">auto-refresh every 10 s &middot; {{ s.now }} &middot;
-  <a href="/slices1d" style="color:#58a6ff">1D slices</a></div>
+<h1>level3 runs \u00b7 review</h1>
+<div class="sub">auto-refresh every 10 s \u00b7 {{ s.now }} \u00b7
+  <a href="/slices1d" style="color:#58a6ff">1D slices</a> \u00b7
+  session state read from JSON files (no CLI calls)</div>
 
+{% for r in s.runs %}
 <div class="card">
-  <b>Live run</b> &middot;
-  {% set ph = s.run.phase %}
+  <b>{{ r.name }}</b>
+  {% set ph = r.parse.phase %}
   <span class="badge {{ 'b-done' if ph == 'done' else ('b-run' if ph not in ('waiting (no log yet)',) else 'b-wait') }}">
     {{ ph }}</span>
-  {% if s.run.summary.finished %}
-    <span class="badge b-done">finished in {{ '%.0f'|format(s.run.summary.wall_s or 0) }} s</span>
+  {% if r.parse.stale %}<span class="badge b-stale">log stale</span>{% endif %}
+  {% if r.parse.summary.finished %}
+    <span class="badge b-done">finished in {{ '%.0f'|format(r.parse.summary.wall_s or 0) }} s</span>
   {% endif %}
+  <span style="color:#8b949e;font-size:11px">{{ r.config_note }} \u00b7 log: {{ r.log_file }}</span>
   <table style="margin-top:10px">
-    {% if s.run.multistart %}
-    <tr><td>multi-start</td><td>{{ s.run.multistart.start }} / {{ s.run.multistart.n_starts }}
-        (q0 sum {{ '%.1f'|format(s.run.multistart.q0_sum) }})</td></tr>
+    {% if r.parse.multistart %}
+    <tr><td>multi-start</td><td>{{ r.parse.multistart.start }} / {{ r.parse.multistart.n_starts }}
+        (q0 sum {{ '%.1f'|format(r.parse.multistart.q0_sum) }})</td></tr>
     {% endif %}
-    {% if s.run.opt %}
-    <tr><td>iteration / evals</td><td>{{ s.run.opt.it }} / {{ s.run.opt.evals }}</td></tr>
-    <tr><td>best f</td><td>{{ '%.4g'|format(s.run.opt.best) }}</td></tr>
-    <tr><td>sum_q / active</td><td>{{ '%.2f'|format(s.run.opt.sum_q) }} m3/d / {{ s.run.opt.active }}</td></tr>
-    <tr><td>step</td><td>{{ '%.4g'|format(s.run.opt.step) }}</td></tr>
+    {% if r.parse.archives_s %}
+    <tr><td>archives (64+128)</td><td>{{ '%.1f'|format(r.parse.archives_s) }} s</td></tr>
     {% endif %}
-    {% if s.run.summary.q_star %}
-    <tr><td>q*</td><td>{{ s.run.summary.q_star | map('round', 2) | list }}</td></tr>
-    <tr><td>total / active</td><td>{{ '%.2f'|format(s.run.summary.total_pumping) }} m3/d / {{ s.run.summary.active_wells }}</td></tr>
-    <tr><td>train J / test J</td><td>{{ '%.2f'|format(s.run.summary.train_j) }} / {{ '%.2f'|format(s.run.summary.test_j) }}</td></tr>
-    <tr><td>test reliability / cleanup</td><td>{{ '%.3f'|format(s.run.summary.reliability) }} / {{ '%.0f'|format(s.run.summary.cleanup_d) }} d</td></tr>
+    {% if r.parse.calibration_s %}
+    <tr><td>calibration / eval</td><td>{{ '%.2f'|format(r.parse.calibration_s) }} s</td></tr>
     {% endif %}
-    {% if s.run.slices_seen %}
-    <tr><td>slices scored</td><td>{{ s.run.slices_seen|length }} (last: {{ s.run.slices_seen[-1] }})</td></tr>
+    {% if r.parse.budget.requested %}
+    <tr><td>eval budget</td><td>{{ r.parse.budget.requested }} \u2192 {{ r.parse.budget.clamped }} (clamped)</td></tr>
+    {% endif %}
+    {% if r.parse.opt %}
+    <tr><td>iteration / evals</td><td>{{ r.parse.opt.it }} / {{ r.parse.opt.evals }}</td></tr>
+    <tr><td>best f</td><td>{{ '%.4g'|format(r.parse.opt.best) }}</td></tr>
+    <tr><td>sum_q / active</td><td>{{ '%.2f'|format(r.parse.opt.sum_q) }} m3/d / {{ r.parse.opt.active }}</td></tr>
+    <tr><td>step</td><td>{{ '%.4g'|format(r.parse.opt.step) }}</td></tr>
+    {% endif %}
+    {% if r.parse.summary.q_star %}
+    <tr><td>q*</td><td>{{ r.parse.summary.q_star | map('round', 2) | list }}</td></tr>
+    <tr><td>total / active</td><td>{{ '%.2f'|format(r.parse.summary.total_pumping) }} m3/d / {{ r.parse.summary.active_wells }}</td></tr>
+    <tr><td>train J / test J</td><td>{{ '%.2f'|format(r.parse.summary.train_j) }} / {{ '%.2f'|format(r.parse.summary.test_j) }}</td></tr>
+    <tr><td>test reliability / cleanup</td><td>{{ '%.3f'|format(r.parse.summary.reliability) }} / {{ '%.0f'|format(r.parse.summary.cleanup_d) }} d</td></tr>
+    {% endif %}
+    {% if r.parse.slices_seen %}
+    <tr><td>slices scored</td><td>{{ r.parse.slices_seen|length }} (last: {{ r.parse.slices_seen[-1] }})</td></tr>
     {% endif %}
   </table>
-</div>
-
-<div class="grid">
-  <div class="card">
-    <h2>Colab sessions</h2>
-    {% if s.sessions %}
-      {% for s2 in s.sessions %}<div style="font-size:13px">[{{ s2.name }}] {{ s2.detail }}</div>{% endfor %}
-    {% else %}<span style="color:#8b949e">no active session (or CLI unavailable)</span>{% endif %}
-  </div>
-  <div class="card">
-    <h2>log tail</h2>
-    <pre>{% for l in s.run.log_tail %}{{ l }}
+  <details style="margin-top:8px">
+    <summary style="color:#8b949e;font-size:12px;cursor:pointer">log tail</summary>
+    <pre>{% for l in r.parse.log_tail %}{{ l }}
 {% endfor %}</pre>
-  </div>
+  </details>
+</div>
+{% endfor %}
+
+<div class="card">
+  <h2>Colab sessions (from state files)</h2>
+  {% if s.sessions %}
+    <table>
+      <tr><th>session</th><th>accelerator</th><th>shape</th><th>status</th><th>source</th></tr>
+      {% for s2 in s.sessions %}
+      <tr><td>{{ s2.name }}</td><td>{{ s2.accelerator }}</td><td>{{ s2.shape }}</td>
+          <td>{{ s2.running }}</td><td style="color:#8b949e">{{ s2.source }}</td></tr>
+      {% endfor %}
+    </table>
+  {% else %}<span style="color:#8b949e">no session registries found</span>{% endif %}
 </div>
 
 {% macro optblock(title, m) -%}
@@ -496,7 +592,7 @@ SLICES_HTML = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>paperGPU &middot; 1D slices</title>
+<title>paperGPU \u00b7 1D slices</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:#101418;
@@ -527,7 +623,7 @@ SLICES_HTML = """<!doctype html>
   <h2>{{ d.label }}</h2>
   {% if d.q %}
   <div style="font-size:12px;color:#8b949e;margin-bottom:6px">
-    q* = [{{ d.q | map('round', 2) | list | join(', ') }}] &middot; total {{ d.q | sum | round(2) }} m3/d
+    q* = [{{ d.q | map('round', 2) | list | join(', ') }}] \u00b7 total {{ d.q | sum | round(2) }} m3/d
   </div>
   {% endif %}
   <table>

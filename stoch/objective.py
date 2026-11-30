@@ -119,8 +119,21 @@ def scenario_objective(
 
     ``res.C_record`` must contain the compliance-cell time series in a fixed
     order; ``h_obs`` are the heads at the drawdown observation points.
+
+    ``q`` is either a single rate vector ``(n_wells,)`` for a constant schedule
+    or a per-step schedule ``(nsteps, n_wells)``, which is what the two-stage
+    model needs when the operator re-tunes rates at ``t_obs``.  The two forms
+    agree exactly when the schedule is constant.
     """
-    q = np.asarray(q, dtype=float).ravel()
+    q = np.asarray(q, dtype=float)
+    if q.ndim == 2:
+        q_steps = q
+        q = q[0]
+    elif q.ndim == 1:
+        q_steps = None
+        q = q.ravel()
+    else:
+        raise ValueError("q must be (n_wells,) or (nsteps, n_wells)")
     C_comp = res.C_record
     if C_comp is None:
         raise ValueError("transport result has no compliance record")
@@ -136,11 +149,20 @@ def scenario_objective(
     # exact cleanup time (reported even in soft mode)
     tau_c, failed = cleanup_time(v_t, dt, T)
 
-    # pumping: linear baseline c_e * sum_i q_i T
-    J_pump = cfg.c_e * float(np.sum(q)) * T
+    # pumping: linear baseline c_e * sum_i q_i T (per-step rates integrate to
+    # the same number when the schedule is constant)
+    if q_steps is None:
+        J_pump = cfg.c_e * float(np.sum(q)) * T
+    else:
+        if q_steps.shape[0] != C_comp.shape[0]:
+            raise ValueError("q schedule length does not match the record")
+        J_pump = cfg.c_e * float(np.sum(q_steps)) * dt
 
     # treatment: c_w * sum_i q_i * integral C_well dt
-    J_treat = cfg.c_w * float(np.sum(res.C_well * q[None, :]) * dt)
+    if q_steps is None:
+        J_treat = cfg.c_w * float(np.sum(res.C_well * q[None, :]) * dt)
+    else:
+        J_treat = cfg.c_w * float(np.sum(res.C_well * q_steps) * dt)
 
     # residual mass at T
     phi = aquifer.phi_field((grid.ny, grid.nx)).ravel()

@@ -90,3 +90,11 @@ runs/sweeps/**/checkpoint.pt
 TEX/build/
 # Colab GPU run bookkeeping (plan.json/run logs); artifacts are copied into DOCS
 runs/colab3d/
+
+# local secrets / notifier state
+.telegram.json
+.notify_state.json
+
+# review app runtime logs
+review_app/server.log
+review_app/server.err

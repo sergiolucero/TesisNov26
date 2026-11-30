@@ -44,6 +44,13 @@ runtime's cost and clamps the optimization budget so the run finishes inside
     full      nx=24 ny=12 nz=6   nsteps=80  M=24/48   ~minutes   (default)
     paper     nx=32 ny=16 nz=8   nsteps=100 M=64/128  ~tens of minutes
     paperGPU  nx=64 ny=32 nz=16  nsteps=100 M=64/128  batched-torch GPU
+    paperGPU_big
+              paperGPU with the second dimension quadrupled: ly=400 m,
+              ny=128, 64x128x16 = 131,072 cells (200 x 400 x 20 m)
+    paperGPU_2001[_level3]
+              like paperGPU[_level3] but the 2001 problem: ``history_years``
+              of unpumped transport (source active year 1, then removed)
+              form the t=0 plume the wells must clean up
 
 ``--nx/--ny/--nz`` override the grid; ``--budget`` (minutes) is the hard wall
 clock the optimizer is allowed to spend.  The vertical dimension is kept
@@ -76,6 +83,10 @@ Usage
 
     # paperGPU is sized for the batched torch backend (see DOCS/GPU.md):
     python full3D_colab_run.py --preset paperGPU --budget 60 --backend torch
+    # 2001 problem: 5 years of unpumped transport define the t=0 plume;
+    # the source is removed and the optimizer minimizes expected cleanup cost
+    python full3D_colab_run.py --preset paperGPU_2001_level3 --backend torch \
+        --dtype float32 --budget 90 --n-starts 3
     # on a Colab GPU runtime (auto selects CUDA, float32 for throughput):
     python full3D_colab_run.py --preset paperGPU --backend torch --dtype float32
     # CPU parity check of the torch path (slow, for verification):
@@ -313,7 +324,21 @@ class KL3D:
         if c.size != self.n_kl:
             raise ValueError("wrong number of KL coefficients")
         # G[z, y, x] = sum_l c_l * pz[l,z] * py[l,y] * px[l,x]
-        return np.einsum("l,lz,ly,lx->zyx", c, self._pz, self._py, self._px)
+        # Contract over the modes with BLAS instead of letting einsum loop:
+        # per mode block, T[l] = py[l] (x) px[l] and U[l] = c_l pz[l], then
+        # G += U^T T.  Same sum, reassociated, so the result differs only at
+        # round-off; ~10x faster when n_kl is large (big domains need many
+        # modes to hold 95% of the log-K variance).
+        nz, ny, nx = self.grid.nz, self.grid.ny, self.grid.nx
+        G = np.zeros((nz, ny * nx))
+        block = max(1, int(64e6 / (8.0 * ny * nx)))  # ~64 MB of factors
+        for lo in range(0, self.n_kl, block):
+            hi = min(lo + block, self.n_kl)
+            T = (self._py[lo:hi, :, None]
+                 * self._px[lo:hi, None, :]).reshape(hi - lo, ny * nx)
+            U = c[lo:hi, None] * self._pz[lo:hi, :]
+            G += U.T @ T
+        return G.reshape(nz, ny, nx)
 
     def conductivity(self, coeffs: np.ndarray):
         G = self.log_field(coeffs)
@@ -876,6 +901,7 @@ class ForwardConfig3D:
     source_q: float = 10.0
     source_c: float = 100.0
     source_days: float = 365.0
+    history_years: float = 0.0
     compliance_xyz: Sequence = ((185.0, 50.0, 10.0),)
     obs_xyz: Sequence = ((100.0, 50.0, 10.0),)
     eps_well: float = 1.5
@@ -888,6 +914,14 @@ class ForwardConfig3D:
     def source_steps(self) -> int:
         return max(int(round(self.source_days / self.dt)), 1)
 
+    @property
+    def spinup_steps(self) -> int:
+        """History mode (the 2001 problem): steps of unpumped transport that
+        form the t=0 plume.  Zero unless ``history_years > 0``."""
+        if self.history_years <= 0.0:
+            return 0
+        return max(int(round(self.history_years * 365.0 / self.dt)), 1)
+
 
 @dataclass
 class ScenarioProblem3D:
@@ -896,6 +930,7 @@ class ScenarioProblem3D:
     resp: FlowResponses3D
     source_idx: int
     source_rate: float
+    c0: Optional[np.ndarray] = None
 
 
 class Archive3D:
@@ -932,7 +967,19 @@ class Archive3D:
             resp = flow_responses_3d(flow, self.well_specs, self.fwd.eps_well)
             flow.release_factorization()
             rate = self.fwd.source_q * self.fwd.source_c * s.source_scale
-            self.problems.append(ScenarioProblem3D(s, flow, resp, self.source_idx, rate))
+            prob = ScenarioProblem3D(s, flow, resp, self.source_idx, rate)
+            if self.fwd.history_years > 0.0:
+                # 2001 problem: the plume formed over ``history_years`` of
+                # unpumped transport (source active for its usual window),
+                # then the source was removed; the snapshot defines t=0.
+                spin = transport_run_3d(
+                    self.grid, aq, flow, resp, np.zeros(self.n_wells),
+                    self.fwd.dt, self.fwd.spinup_steps,
+                    source_idx=prob.source_idx, source_rate=prob.source_rate,
+                    source_steps=self.fwd.source_steps,
+                )
+                prob.c0 = spin.C_final
+            self.problems.append(prob)
 
     @property
     def n_wells(self) -> int:
@@ -954,8 +1001,10 @@ class Archive3D:
             res = transport_run_3d(
                 self.grid, prob.flow.aquifer, prob.flow, prob.resp, q,
                 fwd.dt, fwd.nsteps,
-                source_idx=prob.source_idx, source_rate=prob.source_rate,
+                source_idx=prob.source_idx,
+                source_rate=0.0 if fwd.history_years > 0.0 else prob.source_rate,
                 source_steps=fwd.source_steps,
+                c_init=prob.c0,
                 record_cells=self.compliance_cells,
             )
             d = scenario_objective_3d(
@@ -1708,8 +1757,9 @@ class TransportBatch3D:
 
 def transport_batch3d(grid, aquifer, flow: FlowModelTorch3D, resp: FlowResponsesTorch3D,
                       Q, dt: float, nsteps: int, source_idx=None, source_rate=0.0,
-                      source_steps=None, record_cells=None, store_fields=False,
-                      rtol=None, maxiter=4000, warm_start=True) -> TransportBatch3D:
+                      source_steps=None, c_init=None, record_cells=None,
+                      store_fields=False, rtol=None, maxiter=4000,
+                      warm_start=True) -> TransportBatch3D:
     """Batched implicit-Euler transport for ``S`` candidates x ``M`` scenarios."""
     dev, dtype = flow.device, flow.dtype
     nz, ny, nx, n = grid.nz, grid.ny, grid.nx, grid.n
@@ -1754,6 +1804,15 @@ def transport_batch3d(grid, aquifer, flow: FlowModelTorch3D, resp: FlowResponses
     A_diag = A.diag
 
     C = torch.zeros(B, nz, ny, nx, dtype=dtype, device=dev)
+    if c_init is not None:
+        # one initial field per scenario (M, ...) or one per batch entry (B, ...)
+        ci = torch.as_tensor(c_init, dtype=dtype, device=dev).reshape(-1, n)
+        if ci.shape[0] == M:
+            ci = ci.reshape(1, M, n).expand(S, M, n).reshape(B, n)
+        elif ci.shape[0] != B:
+            raise ValueError("c_init must be one per scenario (M) or one per "
+                             f"batch entry (B); got {ci.shape[0]}")
+        C = ci.reshape(B, nz, ny, nx).clone()
     src_flat = torch.zeros(B, n, dtype=dtype, device=dev)
     if source_idx is not None:
         if torch.is_tensor(source_rate):
@@ -2049,6 +2108,24 @@ class TorchArchive3D:
             dtype=self.dtype, device=self.device,
         )
         self.mass_weight = float(aquifer.R * aquifer.phi * grid.cell_volume)
+        self.C0 = None
+        if fwd.history_years > 0.0:
+            # 2001 problem: batched unpumped spin-up (source active for its
+            # first year), then the source is removed and the snapshot is t=0.
+            t0 = time.time()
+            Q0 = torch.zeros(1, self.n_wells, dtype=self.dtype, device=self.device)
+            spin = transport_batch3d(
+                grid, aquifer, self.flow, self.resp, Q0, fwd.dt,
+                fwd.spinup_steps, source_idx=self.source_idx,
+                source_rate=self.source_rate, source_steps=fwd.source_steps,
+                record_cells=None, store_fields=False,
+                rtol=rtol, maxiter=self.maxiter,
+            )
+            self.C0 = spin.C_final.detach().reshape(self.M, grid.nz, grid.ny, grid.nx)
+            self.source_rate = torch.zeros_like(self.source_rate)
+            log(f"{self.label} history: {fwd.history_years:.1f} y spin-up "
+                f"({fwd.spinup_steps} steps) in {time.time() - t0:.1f}s -> IC "
+                f"mean mass {float(self.C0.sum()) * self.mass_weight:.3g}")
         # Transport-solve health: a stalled BiCGSTAB silently feeds wrong J/G/H
         # into the search unless somebody looks, so it is aggregated here and
         # surfaced once, loudly, the first time it goes wrong.
@@ -2102,7 +2179,8 @@ class TorchArchive3D:
         return transport_batch3d(
             self.grid, self.aquifer, self.flow, self.resp, Q, fwd.dt, fwd.nsteps,
             source_idx=self.source_idx, source_rate=self.source_rate,
-            source_steps=fwd.source_steps, record_cells=self.compliance_cells,
+            source_steps=fwd.source_steps, c_init=self.C0,
+            record_cells=self.compliance_cells,
             store_fields=store_fields, rtol=self.rtol, maxiter=self.maxiter,
         )
 
@@ -2465,6 +2543,17 @@ PRESETS = {
                   max_evals=400, n_starts=3, n_wells=9),
     "paperGPU": dict(nx=64, ny=32, nz=16, nsteps=100, m_train=64, m_test=128,
                      max_evals=400, n_starts=3, n_wells=9),
+    # Quadrupled second dimension: ly 100 -> 400 m and ny 32 -> 128, so dy stays
+    # 3.125 m (cells stay cubes in the horizontal plane) while the aquifer
+    # becomes 200 x 400 x 20 m = 131,072 cells (4x paperGPU).  Motivation: in
+    # the paperGPU optimum the dominant well sits at y = 1.56 m, i.e. in the
+    # first cell row against the y = 0 no-flow face -- a boundary artifact this
+    # box removes.  A longer y-domain needs ~15.3k KL modes for 95% of the
+    # log-K variance, hence the raised cap; batch/flow chunking as in level3.
+    "paperGPU_big": dict(nx=64, ny=128, nz=16, ly=400.0, nsteps=100,
+                         m_train=64, m_test=128, max_evals=400, n_starts=3,
+                         n_wells=9, batch_chunk=2, n_kl_cap=16384,
+                         flow_chunk=8),
     # 1.5x per-axis refinement of paperGPU: 96x48x24 = 110,592 cells.  The
     # 18-candidate compass sweep at M=64 would need ~20 GB float32, so the
     # sweep is chunked (batch_chunk=6 -> B=384) to stay inside a T4's 16 GB.
@@ -2478,6 +2567,18 @@ PRESETS = {
     "paperGPU_level3": dict(nx=128, ny=64, nz=32, nsteps=100, m_train=64,
                             m_test=128, max_evals=400, n_starts=3, n_wells=9,
                             batch_chunk=2, n_kl_cap=16384, flow_chunk=8),
+    # The 2001 problem: same geometry and physics, but ``history_years`` of
+    # unpumped transport (source active for its first year, then removed)
+    # form the plume that defines t=0; the wells must clean up that
+    # historical contamination, not one that develops during the horizon.
+    "paperGPU_2001": dict(nx=64, ny=32, nz=16, nsteps=100, m_train=64,
+                          m_test=128, max_evals=400, n_starts=3, n_wells=9,
+                          history_years=5.0),
+    "paperGPU_2001_level3": dict(nx=128, ny=64, nz=32, nsteps=100,
+                                 m_train=64, m_test=128, max_evals=400,
+                                 n_starts=3, n_wells=9, batch_chunk=2,
+                                 n_kl_cap=16384, flow_chunk=8,
+                                 history_years=5.0),
     # 8,000 cells: 4.6x the "full" preset and 2x "paper" in cell count, at
     # dx = dy = 5 m, dz = 2 m.  Chosen because ell_x = ell_y = 20 m is then
     # resolved by 4 cells (it is 2.4 cells at "full"), and a 30 %-of-thickness
@@ -2534,7 +2635,8 @@ def no_pump_field(grid, aquifer_base, scenario, fwd, dummy_well):
     resp = flow_responses_3d(flow, dummy_well, fwd.eps_well)
     flow.release_factorization()
     res = transport_run_3d(
-        grid, aq, flow, resp, np.zeros(1), fwd.dt, fwd.nsteps,
+        grid, aq, flow, resp, np.zeros(1), fwd.dt,
+        fwd.spinup_steps if fwd.history_years > 0.0 else fwd.nsteps,
         source_idx=grid.index(*fwd.source_xyz),
         source_rate=fwd.source_q * fwd.source_c * scenario.source_scale,
         source_steps=fwd.source_steps,
@@ -2569,6 +2671,7 @@ def run(cfg: dict, outdir: Path, budget_s: float, plots: bool, zip_results: bool
         source_xyz=tuple(cfg["source_xyz"]),
         source_q=cfg["source_q"], source_c=cfg["source_c"],
         source_days=cfg["source_days"],
+        history_years=cfg["history_years"],
         compliance_xyz=[tuple(p) for p in cfg["compliance_xyz"]],
         obs_xyz=[tuple(p) for p in cfg["obs_xyz"]],
         eps_well=cfg["eps_well"],
@@ -2579,6 +2682,9 @@ def run(cfg: dict, outdir: Path, budget_s: float, plots: bool, zip_results: bool
         h_min=cfg["h_min"], eps_time=cfg["eps_time"],
         alpha=cfg["alpha"], alpha_h=cfg["alpha_h"],
     )
+    if cfg["history_years"] > 0.0:
+        log(f"2001 problem: {cfg['history_years']:.1f} y of unpumped transport "
+            "define t=0; the source is removed for remediation")
 
     # ---- well layout from the mean no-pumping plume --------------------
     z_mid = grid.lz / 2.0
@@ -2775,6 +2881,7 @@ def run_torch(cfg: dict, outdir: Path, budget_s: float, plots: bool,
         source_xyz=tuple(cfg["source_xyz"]),
         source_q=cfg["source_q"], source_c=cfg["source_c"],
         source_days=cfg["source_days"],
+        history_years=cfg["history_years"],
         compliance_xyz=[tuple(p) for p in cfg["compliance_xyz"]],
         obs_xyz=[tuple(p) for p in cfg["obs_xyz"]],
         eps_well=cfg["eps_well"],
@@ -2785,6 +2892,9 @@ def run_torch(cfg: dict, outdir: Path, budget_s: float, plots: bool,
         h_min=cfg["h_min"], eps_time=cfg["eps_time"],
         alpha=cfg["alpha"], alpha_h=cfg["alpha_h"],
     )
+    if cfg["history_years"] > 0.0:
+        log(f"2001 problem: {cfg['history_years']:.1f} y of unpumped transport "
+            "define t=0; the source is removed for remediation")
 
     # ---- well layout from the mean no-pumping plume (batched on device) --
     z_mid = grid.lz / 2.0
@@ -2796,8 +2906,11 @@ def run_torch(cfg: dict, outdir: Path, budget_s: float, plots: bool,
     design = TorchArchive3D(grid, aquifer, dummy_well, design_scen, fwd,
                             device=dev, dtype=dtype, rtol=rtol, maxiter=maxiter,
                             flow_chunk=cfg.get("flow_chunk"), label="design")
-    Q0 = torch.zeros(1, 1, dtype=design.dtype, device=design.device)
-    C_design = design.transport(Q0, store_fields=True).C_final[0].detach().cpu().numpy()
+    if fwd.history_years > 0.0:
+        C_design = design.C0.detach().cpu().numpy()
+    else:
+        Q0 = torch.zeros(1, 1, dtype=design.dtype, device=design.device)
+        C_design = design.transport(Q0, store_fields=True).C_final[0].detach().cpu().numpy()
     Cmean = C_design.mean(axis=0).reshape(grid.nz, grid.ny, grid.nx)
     C2d = Cmean.mean(axis=0)
     threshold = 0.05 * float(C2d.max())
@@ -3236,11 +3349,14 @@ def _zip_results(outdir: Path):
 # ---------------------------------------------------------------------------
 def build_config(preset: str, overrides: dict) -> dict:
     p = dict(PRESETS[preset])
-    z_mid = 20.0 / 2.0
+    lx = p.get("lx", 200.0)
+    ly = p.get("ly", 100.0)
+    lz = p.get("lz", 20.0)
+    z_mid = lz / 2.0
     cfg = {
         # grid / domain
         "nx": p["nx"], "ny": p["ny"], "nz": p["nz"],
-        "lx": 200.0, "ly": 100.0, "lz": 20.0,
+        "lx": lx, "ly": ly, "lz": lz,
         # aquifer / flow
         "k0": 10.0, "kv_ratio": 0.1, "phi": 0.30, "R": 1.0,
         "grad": 1e-3,
@@ -3251,11 +3367,14 @@ def build_config(preset: str, overrides: dict) -> dict:
         # wells
         "n_wells": p["n_wells"], "q_max": 50.0, "Q_max": 200.0,
         "eps_well": 1.5, "z_screen_frac": 0.3,
-        # source / compliance / obs
-        "source_xyz": [30.0, 50.0, z_mid], "source_q": 10.0, "source_c": 100.0,
+        # source / compliance / obs: transverse position is the domain centre,
+        # so a preset that changes ly keeps the plume in the middle of the box
+        "source_xyz": [p.get("source_x", 30.0), 0.5 * ly, z_mid],
+        "source_q": 10.0, "source_c": 100.0,
         "source_days": 365.0,
-        "compliance_xyz": [[185.0, 50.0, z_mid]],
-        "obs_xyz": [[100.0, 50.0, z_mid]],
+        "history_years": p.get("history_years", 0.0),
+        "compliance_xyz": [[p.get("compliance_x", 185.0), 0.5 * ly, z_mid]],
+        "obs_xyz": [[p.get("obs_x", 100.0), 0.5 * ly, z_mid]],
         # time
         "dt": 36.5, "nsteps": p["nsteps"],
         # SAA / cost / optim
@@ -3304,6 +3423,10 @@ def main() -> None:
                     help="override the preset's test scenario count")
     ap.add_argument("--max-evals", type=int, default=None,
                     help="override the preset's evaluation budget per start")
+    ap.add_argument("--history-years", type=float, default=None,
+                    help="2001 problem: years of unpumped transport that form "
+                         "the t=0 plume (source active year 1, then removed); "
+                         "0 = the standard source-in-horizon problem")
     ap.add_argument("--seed", type=int, default=None,
                     help="override the preset's optimizer/well-layout seed")
     ap.add_argument("--out", default=None, help="output directory")
@@ -3340,6 +3463,8 @@ def main() -> None:
         overrides["m_test"] = args.m_test
     if args.max_evals is not None:
         overrides["max_evals"] = args.max_evals
+    if args.history_years is not None:
+        overrides["history_years"] = args.history_years
     if args.seed is not None:
         overrides["seed"] = args.seed
     if args.slices1d:

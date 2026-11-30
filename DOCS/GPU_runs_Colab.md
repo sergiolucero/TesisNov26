@@ -69,6 +69,38 @@ retrieves the files the script wrote and stops the VM.
 
 ---
 
+### 2b. Telling you when a run ends (Telegram, optional)
+
+A Colab run takes 1-2 hours, so the driver can ping Telegram when it finishes.
+Two pieces, both local-only (the bot token never goes to the VM):
+
+| piece | what it does |
+| :--- | :--- |
+| `SCRIPTS/notify.py` | sends one message; reads `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHAT_ID` or `.telegram.json` |
+| `SCRIPTS/notify_runs.py` | tails driver logs, sends once on `results ->` / `zipped ->`, and once on a failure marker |
+
+`run_papergpu_colab.py` calls the notifier itself when the CLI returns (so a
+normal launch needs nothing extra) and the retry `.bat` files report a
+give-up. `--no-notify` turns it off.
+
+Setup (once, ~2 minutes):
+
+1. In Telegram talk to **@BotFather** -> `/newbot` -> copy the token.
+2. Send your new bot any message, then open
+   `https://api.telegram.org/bot<TOKEN>/getUpdates` and read `result[0].chat.id`.
+3. Write `.telegram.json` in the repo root (git-ignored):
+   `{"bot_token": "...", "chat_id": "..."}`.
+4. Check it: `python SCRIPTS/notify.py --test`.
+
+Watching a run that is already in flight (started before you set it up)::
+
+    python SCRIPTS/notify_runs.py         --watch "T4=out3d_colab/big_t4.driver.log"         --watch "A100=out3d_colab/big_a100.driver.log"
+
+The watcher only reads bytes written after it starts, retries an undeliverable
+message until it lands, and records what it already sent in
+`.notify_state.json`. Without credentials everything is a quiet no-op, so the
+repo stays runnable for anyone: a notification failure can never break a run.
+
 ## 3. Validation: `quick` on a T4 vs local CPU
 
 Before spending an hour on `paperGPU`, the torch path was verified end-to-end on
@@ -188,7 +220,119 @@ The two are visually identical to float64 tolerance (objective agreement was
 | full | numpy | 24×12×6 | 879 s | 511 576 | 12.89 / 12.74 / 11.87 / 12.5 | 0.979 |
 | paper | numpy | 32×16×8 | 1188 s | 547 606 | 12.5 ×4 | 0.969 |
 | **paperGPU** | **torch T4** | 64×32×16 | 4305 s | 493 551 | 0.59 / 34.57 (2 wells) | 0.961 |
+| paperGPU\_level2 | torch T4 | 96×48×24 | --- | --- | interrupted (connection loss at calibration) | --- |
+| paperGPU\_big | torch T4 f32 | 64×128×16 (ly=400 m) | 6445 s | 1 098 284 | 9 wells, 200.0 m3/d (**at cap**) | **0.070** (gate **fails**) |
+| paperGPU\_big | torch A100 f64 | 64×128×16 (ly=400 m) | 5566 s | 1 098 259 | 9 wells, 200.0 m3/d (**at cap**) | **0.102** (gate **fails**) |
+| paperGPU\_level3 | **torch T4 f32** | 128×64×32 | 9171 s | 365 005 | **q\* = 0 (degenerate, n\_starts=1)** | 1.000 (vacuous) |
+| paperGPU\_level3 | **torch A100 f64** | 128×64×32 | 8194 s | 365 000 | **q\* = 0 (degenerate, n\_starts=1)** | 1.000 (vacuous) |
 
 Artifacts: `out3d_colab/run_<preset>/` holds `metrics.json`, `policy.json`,
 `run_config.json`, `movies/`, and (with `--zip`) `colab3d_results.zip`.
 The `paperGPU` Colab run is at `out3d_colab/run_paperGPU/`.
+
+---
+
+## 7. Level-3 architecture comparison (2026-11-28)
+
+Same job (128×64×32 = 262 144 cells, M 64/128, same seeds, 90 min budget) on
+T4/float32 and A100/float64. Full write-up in `RUNTIMES.txt` (LEVEL3
+ARCHITECTURE COMPARISON) and TEX/results_3d.tex §"The largest grid, and what
+the accelerator buys".
+
+| metric | T4 f32 | A100 f64 |
+| :--- | ---: | ---: |
+| archives (64+128) | 73.9 s | 19.9 s |
+| calibration / eval | 129.114 s | 93.442 s (1.38×) |
+| evals in budget | 41 | 57 |
+| optimization | 5611 s | 5303 s |
+
+**Outcome: both searches returned q\* = 0.** With `--n-starts 1` the single
+start is the origin, and a compass pattern search from $\mathbf{q}_0=\mathbf{0}$
+can only re-certify the no-pumping corner (step 6.25 → 0.098 over 7 iterations
+on the A100; 6.25 → 0.391 over 5 on the T4 when the budget ran out). The cost
+comparison stands; the policies are degenerate. Lesson: never budget-clamp
+`n_starts` to 1 from the zero start — the successful runs used q0 sums
+{0, 225, 160}. Recommended rerun: A100 f64, `--n-starts 3` (57 evals ≈ 3×19).
+Both VMs were reclaimed before the zips were fetched; all numbers above are
+from the streamed driver logs (`out3d_colab/a100_f64.driver.log`,
+`out3d_colab/t4_f32_relaunch.driver.log`).
+
+## 8. `paperGPU_big`: the second dimension quadrupled (2026-11-29)
+
+`paperGPU`'s optimum is a single dominant well at y = 1.56 m — the first cell row
+against the y = 0 no-flow face — and that one-well basin is the fragile one
+(test reliability 0.961; 0.945 at M_train = 256; it never switches to the robust
+four-well basin at 0.969). A well pressed against a symmetry face is a boundary
+artifact, so `paperGPU_big` removes the face.
+
+| field | `paperGPU` | `paperGPU_big` |
+| :--- | :--- | :--- |
+| grid | 64×32×16 = 32 768 | **64×128×16 = 131 072** (4×) |
+| domain | 200×100×20 m | **200×400×20 m** (ly ×4) |
+| cells | dx = dy = 3.125, dz = 1.25 m | dx = dy = 3.125, dz = 1.25 m (unchanged) |
+| source / compliance | (30, 50, 10) / (185, 50, 10) | (30, 200, 10) / (185, 200, 10) |
+| KL modes for 95 % | 3 936 | **15 292** (cap 16 384) |
+| chunking | none | batch_chunk 2 (B = 128), flow_chunk 8 |
+
+Extent, not refinement: `ly` and `ny` both scale 4×, so `dy` is unchanged and the
+box grows to 1.6×10⁶ m³. `build_config` now centres source, compliance point and
+observation well on `ly/2`, which is backward compatible (ly = 100 → y = 50).
+
+The larger box needs ~4× the KL modes for the same retained-variance gate, and
+`KL3D.log_field`'s einsum cost 16–19 s per scenario at that mode count (~30–60
+min of K-field construction per run). It is now a blocked BLAS contraction
+(~24× faster, identical to 2.6×10⁻¹⁴); see `RUNTIMES.txt`.
+
+Two runs in parallel, each with its own `--config` state file:
+
+| run | session | accel / dtype | calibration | evals allowed | started (GMT) |
+| :--- | :--- | :--- | ---: | ---: | --- |
+| A | `run-50453d` | T4 / float32 | 27.215 s | 66 / start | 19:44:52 |
+| B | `run-9b7cfe` | A100 / float64 | 18.656 s | 96 / start | 19:49:29 |
+
+The A100 advantage at this size is 1.46× per evaluation (archives 2.1× faster),
+matching the level-3 finding that the float64 advantage collapses once the
+batched Krylov solve is memory-bound. Run A is the controlled comparison to
+`paperGPU` (same accelerator and dtype, grid the only change); run B is the
+architecture twin. Both keep the three starts (q0 sums 0 / 225 / 160) — never
+clamp `n_starts` to 1 from the zero start.
+
+### Outcome: capacity-pinned, and still not certifiable
+
+| metric | T4 f32 | A100 f64 |
+| :--- | ---: | ---: |
+| q\* (m3/d) | 200.0 (= Q\_max), 9/9 wells | 200.0 (= Q\_max), 9/9 wells |
+| evaluations (× starts) | 198 (3) | 288 (3) |
+| per-eval | 27.215 s | 18.656 s |
+| wall clock | 6445 s | 5566 s |
+| train reliability | 0.1875 [0.111, 0.300] | 0.2344 [0.147, 0.351] |
+| **test reliability** | **0.0703** [0.037, 0.128] | **0.1016** [0.060, 0.166] |
+| test mean J | 1 098 284 | 1 098 259 |
+| test mean G | 1.878 | 1.742 |
+| mean cleanup | 3393 d | 3279 d |
+| no-pump test J / G | 307 887 / 18.00 | 307 889 / 18.00 |
+| gate `reliability ≥ 0.94` | **FAIL** | **FAIL** |
+
+Wilson 95 % intervals from the exact counts (9/128, 13/128, 12/64, 15/64).
+
+What this settles:
+
+1. **The `paperGPU` optimum is a boundary artifact.** Its 35.16 m3/d optimum
+   puts 34.57 m3/d in one well at y = 1.56 m, in the first row against the
+   y = 0 no-flow face, where the face confines the cone of depression.
+   Quadrupling `ly` removes the face, and 5.7× more pumping returns 0.070
+   instead of 0.961.
+2. **Neither search nor budget is the limiter.** The compass search does reduce
+   violation (mean G 18.0 → 1.74) and both runs pin every well at capacity; the
+   remaining failure is the physics of a 200 m box with a 3 650 d horizon.
+   The capacity policy also costs 3.57× the do-nothing cost in raw J — paying
+   more and still failing.
+3. **dtype is irrelevant to the conclusion.** 0.070 (f32) vs 0.102 (f64) is
+   inside the sampling noise of 128 scenarios, and J agrees to 2.5 × 10⁻⁵.
+   The A100 keeps its 1.46× per-eval advantage (memory-bound Krylov, as at
+   level 3), nothing more.
+4. **Artifacts survived this time.** Both VMs were still alive under `--keep`
+   after the drivers exited, so `colab3d_results.zip` was downloaded for both
+   runs (metrics, policy, run\_config, three figures each). The in-run movie
+   still fails (`__file__` undefined on Colab); re-render locally with
+   `SCRIPTS/movie3d_from_policy.py`.

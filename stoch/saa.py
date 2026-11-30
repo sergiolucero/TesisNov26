@@ -194,6 +194,58 @@ class SAAEvaluation:
         }
 
 
+def evaluate_scenario(
+    archive: Archive,
+    m: int,
+    q: Sequence[float],
+    cost: CostConfig,
+    keep: bool = False,
+) -> dict:
+    """Evaluate one scenario of the archive for the rate vector ``q``.
+
+    This is the per-scenario kernel behind :func:`evaluate_archive`, exposed so
+    that algorithms which give every scenario its own design --- progressive
+    hedging, two-stage recourse --- do not have to re-implement the transport
+    call or the objective bookkeeping.
+    """
+    q = np.asarray(q, dtype=float).ravel()
+    nw = archive.well_xy.shape[0]
+    if q.size != nw:
+        raise ValueError(f"q has length {q.size}, expected {nw}")
+    fwd = archive.fwd
+    prob = archive.problems[m]
+    h = prob.resp.head(q)
+    res = transport_run(
+        archive.grid,
+        prob.flow.aquifer,
+        prob.flow,
+        prob.resp,
+        q,
+        fwd.dt,
+        fwd.nsteps,
+        source_idx=prob.source_idx,
+        source_rate=prob.source_rate,
+        source_steps=fwd.source_steps,
+        record_cells=archive.compliance_cells,
+        store_fields=keep,
+        return_operator=keep,
+    )
+    d = scenario_objective(
+        archive.grid,
+        prob.flow.aquifer,
+        res,
+        q,
+        h[archive.obs_cells],
+        fwd.dt,
+        fwd.T,
+        cost,
+    )
+    if keep:
+        d["res"] = res
+        d["h"] = h
+    return d
+
+
 def evaluate_archive(
     archive: Archive,
     q: Sequence[float],
@@ -205,8 +257,6 @@ def evaluate_archive(
     nw = archive.well_xy.shape[0]
     if q.size != nw:
         raise ValueError(f"q has length {q.size}, expected {nw}")
-    fwd = archive.fwd
-    dt, nt = fwd.dt, fwd.nsteps
     J = np.zeros(len(archive.problems))
     G = np.zeros_like(J)
     H = np.zeros_like(J)
@@ -215,42 +265,14 @@ def evaluate_archive(
     compliant = np.zeros_like(J, dtype=bool)
     details: list[dict] = []
 
-    for m, prob in enumerate(archive.problems):
-        h = prob.resp.head(q)
-        res = transport_run(
-            archive.grid,
-            prob.flow.aquifer,
-            prob.flow,
-            prob.resp,
-            q,
-            dt,
-            nt,
-            source_idx=prob.source_idx,
-            source_rate=prob.source_rate,
-            source_steps=fwd.source_steps,
-            record_cells=archive.compliance_cells,
-            store_fields=keep,
-            return_operator=keep,
-        )
-        d = scenario_objective(
-            archive.grid,
-            prob.flow.aquifer,
-            res,
-            q,
-            h[archive.obs_cells],
-            dt,
-            fwd.T,
-            cost,
-        )
+    for m in range(len(archive.problems)):
+        d = evaluate_scenario(archive, m, q, cost, keep=keep)
         J[m] = d["J"]
         G[m] = d["G"]
         H[m] = d["H"]
         tau[m] = d["tau_c"]
         failed[m] = d["failed"]
         compliant[m] = d["compliance_prob"]
-        if keep:
-            d["res"] = res
-            d["h"] = h
         details.append(d)
         if progress:
             print(f"  scenario {m + 1}/{len(archive.problems)}: J={J[m]:.4g} G={G[m]:.4g}")

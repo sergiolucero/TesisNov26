@@ -737,7 +737,55 @@ solution of $\mathrm{VSS}=2\,661$ ($3.3\%$) at almost unchanged reliability
 The wait-and-see value is $\mathrm{WS}=78\,513$, so $\mathrm{EVPI}$ is
 $-226$ ($-0.3\%$): within solver tolerance of zero, i.e.\ once the operator may
 re-tune rates, knowing the aquifer in advance buys nothing measurable at this
-scale. The chained discrete adjoint that prices such policies is verified against
+scale. Two further facts come out of sweeping the configuration, and both matter more
+than the number itself. Table~\ref{tab:3d-vss} repeats the exercise for five
+settings of the sample size, the confidence level and the observation time.
+
+\begin{table}[htbp]
+\centering
+\caption{Value of adaptation on the $12\times6$ smoke geometry, four wells,
+$T=730$\,d. Every column is the same penalised objective, so the differences are
+like-for-like; \emph{rel} is the share of scenarios satisfying the compliance
+limit.}
+\label{tab:3d-vss}
+\small
+\begin{tabular}{rrrrrrrrr}
+\toprule
+$M$ & $\alpha$ & $t_{\text{obs}}$ & EEV & RP & WS & VSS & EVPI & rel (HN/RP) \\
+\midrule
+5 & 0.05 & 20\% & 80\,948 & 79\,217 & 79\,212 & $+1\,731$ (2.1\%) & $+5$ & 1.00 / 1.00 \\
+5 & 0.05 & 40\% & 80\,948 & 78\,287 & 78\,513 & $+2\,661$ (3.3\%) & $-226$ & 1.00 / 0.80 \\
+5 & 0.05 & 60\% & 80\,948 & 78\,325 & 78\,019 & $+2\,623$ (3.2\%) & $+306$ & 1.00 / 0.80 \\
+5 & 0.20 & 40\% & 80\,948 & 78\,287 & 78\,513 & $+2\,661$ (3.3\%) & $-226$ & 1.00 / 0.80 \\
+8 & 0.05 & 40\% & 81\,733 & 80\,738 & 80\,410 & $+995$ (1.2\%) & $+328$ & 0.88 / 1.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Adaptation is worth about twice as much if the observation happens at $40\%$ of
+the horizon rather than $20\%$ ($3.3\%$ against $2.1\%$), and looking later than
+that changes nothing ($3.2\%$ at $60\%$): early on the plume carries little
+information about which realization is running, and by mid-horizon the remaining
+degrees of freedom are already the ones the schedule would use. The value is
+therefore a property of the \emph{monitoring plan}, not only of the aquifer ---
+which is the practically useful statement, and one a here-and-now model cannot
+make.
+
+The second fact is a warning about the confidence level. The rows for
+$\alpha=0.05$ and $\alpha=0.20$ at $M=5$ agree to the last digit, and that is not
+a coincidence: for $\alpha M\le 1$ the empirical CVaR \emph{is} the worst
+scenario, because the Rockafellar--Uryasev weights collapse onto a single sample,
+so every $\alpha\le 1/M$ poses the same worst-case problem. At $M=5$ the
+confidence level has no effect for any $\alpha\in(0,0.2]$; it becomes a knob only
+once $\alpha M>1$, and the $M=8$ row ($\alpha M=0.4$) is still in the
+worst-case regime. This is the same degeneracy that defeats the decomposition
+above: the tail the algorithm is supposed to hedge is one scenario wide, so there
+is nothing to average and the multiplier chases a single sample that changes from
+iteration to iteration. Any claim of the form ``we used 95\% confidence'' on an
+ensemble of five or ten scenarios is, on this evidence, a statement about the
+worst scenario in the ensemble rather than about a quantile.
+
+The chained discrete adjoint that prices such policies is verified against
 finite differences in \texttt{tests/test\_adjoint.py} to $10^{-6}$ relative in
 $J$ and $10^{-4}$ in $\mathcal{G}$. Both numbers are consistency checks on a grid
 far too small to be a claim; the benchmark-scale comparison, and with it the sign

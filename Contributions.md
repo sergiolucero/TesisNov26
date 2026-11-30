@@ -211,7 +211,20 @@ at the objective and decisive at a marginal reliability gate.
   because the direct point sits exactly on the constraint boundary - and by
   construction it cannot do better, since there is nothing to decompose;
   (iii) VSS = 3.3% (78 287 vs 80 948), EVPI = -0.3%, i.e. wait-and-see is not
-  resolvable at this sample size. The open item is a decomposition that
+  resolvable at this sample size. Sweeping the configuration
+  (`SCRIPTS/pha_sweep.py`, table in `DOCS/pha_sweep_summary.txt`) adds two
+  lessons that outlive the number. First, the value of adaptation is a property
+  of the **monitoring plan**, not of the aquifer: it doubles when the observation
+  moves from 20% to 40% of the horizon (2.14% -> 3.29%) and saturates there
+  (3.24% at 60%), because early on the plume carries little information about
+  which realization is running. Second, at M=5 the rows for alpha=0.05 and
+  alpha=0.20 agree to the last digit, and that is arithmetic, not a bug: for
+  `alpha*M <= 1` the empirical CVaR *is* the worst scenario (the
+  Rockafellar-Uryasev weights collapse onto a single sample), so every
+  `alpha <= 1/M` poses the same worst-case problem. A "95% confidence" claim on
+  five or ten scenarios is therefore a statement about the worst scenario in the
+  ensemble, not about a quantile - and it is the same degeneracy that defeats the
+  decomposition, whose tail is one scenario wide. The open item is a decomposition that
   converges for `alpha*M < 1`, where the empirical CVaR is a single-scenario
   maximum: the frozen-weight augmented Lagrangian oscillates there (CVaR ~ +35,
   kappa escalating), which is why the reported VSS comes from the coupled

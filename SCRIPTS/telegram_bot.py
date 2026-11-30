@@ -232,12 +232,14 @@ def build_command(spec: LaunchSpec) -> list[str]:
         "--dtype", spec.resolved_dtype(),
         "--budget", str(spec.budget),
         "--config", GPU_CONFIG[spec.gpu],
-        "--out", f"out3d_colab/{spec.resolved_label()}",
         "--notify-label", spec.resolved_label(),
         "--no-notify",  # the bot reports completion itself, with more context
         "--",
+        # everything below is passed through to full3D_colab_run.py, so --out
+        # and --keep belong here and not to the wrapper's own parser
         "--preset", spec.preset,
         "--n-starts", str(spec.n_starts),
+        "--out", f"out3d_colab/{spec.resolved_label()}",
         "--keep",
     ]
 
@@ -348,6 +350,11 @@ def supervise(run: Run, registry: Registry, *, launcher, cwd: Path,
             registry.update(run, status="done", finished=time.time())
             report(f"{run.label}: finished (attempt {attempt})")
             return "done"
+        if rc == 2:  # argparse usage error: our argv is wrong, retrying is useless
+            registry.update(run, status="failed", finished=time.time())
+            report(f"{run.label}: bad command line (rc=2), not retrying\n"
+                   f"{tail(run.err, 4)}")
+            return "failed"
         if attempt < attempts:
             sleep(pause)
     registry.update(run, status="gave-up", finished=time.time())

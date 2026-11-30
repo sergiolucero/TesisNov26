@@ -13,10 +13,77 @@ spent and no network is touched.  Everything else is pure parsing and formatting
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 from SCRIPTS import telegram_bot as tb
+
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def _wrapper():
+    """Load SCRIPTS/run_papergpu_colab.py, to test against its real parser."""
+    import importlib.util
+    path = ROOT / "SCRIPTS" / "run_papergpu_colab.py"
+    spec = importlib.util.spec_from_file_location("run_papergpu_colab", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class BuildCommandIsAcceptedByTheWrapper(unittest.TestCase):
+    """The bot's argv must parse through the wrapper's real parser.
+
+    A launch on 2026-11-30 04:38 died instantly because --out was placed on the
+    wrapper's side of '--' and argparse rejected it.  Retrying that six times
+    only burns the clock, so this pins the contract.
+    """
+
+    def test_every_preset_parses(self):
+        mod = _wrapper()
+        for preset in sorted(tb.PRESETS):
+            with self.subTest(preset=preset):
+                spec = tb.parse_launch([preset, "A100", "float64", "60", "3"])
+                argv = tb.build_command(spec)
+                args = mod.parse_args(argv[2:])        # drop python + script path
+                self.assertEqual(args.gpu, "A100")
+                self.assertEqual(args.dtype, "float64")
+                self.assertEqual(args.budget, 60.0)
+                self.assertIn("--preset", args.script_args)
+                self.assertIn(preset, args.script_args)
+                self.assertIn("--keep", args.script_args)
+                # --out is the launched script's flag, so it belongs after '--'
+                self.assertNotIn("--out", argv[:argv.index("--")])
+                self.assertIn("--out", args.script_args)
+
+    def test_out_is_read_back_by_the_wrapper(self):
+        mod = _wrapper()
+        spec = tb.parse_launch(["paperGPU", "T4", "float32", "30", "1"])
+        args = mod.parse_args(tb.build_command(spec)[2:])
+        self.assertEqual(mod._outdir_from(args.script_args),
+                         "out3d_colab/paperGPU_T4_float32")
+
+
+class ArgparseErrorIsNotRetried(unittest.TestCase):
+    def test_rc2_stops_immediately(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        reg = tb.Registry(tmp / "runs.json")
+        spec = tb.parse_launch(["paperGPU", "A100", "float64", "60", "1"])
+        run = tb.Run(label=spec.resolved_label(),
+                     spec={"argv": tb.build_command(spec), "attempts": 6,
+                           "err": str(tmp / "x.err")},
+                     started=time.time(), log=str(tmp / "x.log"),
+                     err=str(tmp / "x.err"))
+        reg.add(run)
+        calls, reports = [], []
+        status = tb.supervise(run, reg, launcher=lambda argv, cwd: calls.append(1) or 2,
+                              cwd=tmp, attempts=6, pause=0, report=reports.append)
+        self.assertEqual(status, "failed")
+        self.assertEqual(len(calls), 1)              # no pointless retries
+        self.assertIn("bad command line", reports[0])
+        self.assertEqual(reg.get(run.label).status, "failed")
 
 
 class TempState(unittest.TestCase):

@@ -3,6 +3,22 @@
 % \section{Appendix} -- the assembler emits \appendix and \chapter, and every
 % heading below is a \section.
 
+% Float placement: the two figures in A.5 are wide and would otherwise be
+
+% deferred by the default 0.3 bottom fraction, leaving half-empty pages.
+
+% These relaxations are scoped to the appendix, which is the last chapter.
+
+\renewcommand{\topfraction}{0.92}
+
+\renewcommand{\bottomfraction}{0.75}
+
+\renewcommand{\textfraction}{0.07}
+
+\renewcommand{\floatpagefraction}{0.72}
+
+
+
 \section{Why this is in the thesis}
 \label{sec:ops-why}
 
@@ -21,7 +37,7 @@ is Chapters~\ref{chap:formulation}--\ref{chap:optimization} --- but ``how does a
 run get started, watched, and stopped without a human attached to a terminal
 for two hours''. Since the runs outlive any interactive session, the control
 channel has to outlive it too. This appendix documents the one that was built:
-a Telegram bot that both reports (*push*) and accepts commands (*pull*), with a
+a Telegram bot that both reports \emph{push} and accepts commands \emph{pull}, with a
 deliberately narrow interface. It is included because the interface is a
 research-integrity device, not an afterthought: a run that cannot be launched
 without a human in a specific directory is a run that cannot be reproduced
@@ -137,6 +153,80 @@ still alive, because a reclaimed VM cannot be recovered after the driver exits.
 There is no free-form \texttt{/run}: a message that can name an arbitrary script
 is a remote shell, and a shell over a messaging API is a credential-theft
 channel with extra steps.
+
+\section{What the operator actually sees}
+\label{sec:ops-seen}
+
+Figure~\ref{fig:ops-chat} is a rendering of the three messages one launch
+produces, with the real text the implementation emits: the command, the bot's
+confirmation of the exact command line it accepted, and --- two hours and forty
+minutes later, unprompted --- the completion report. The middle message is the
+one that matters for reproducibility: it echoes the argv that was validated, so
+the transcript of a chat is also the record of what was run, and a number in the
+thesis can be traced back to the message that announced it.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=0.62\textwidth]{figs/telegram_chat.png}
+\caption{One launch, three messages. The operator sends
+\texttt{/launch paperGPU\_big A100 float64 90 3} at 18:41; the bot answers with
+the validated command line and the log it will write; the report arrives at
+21:22 with no further prompting. Timestamps are the run's own
+(Table~\ref{tab:3d-big}).}
+\label{fig:ops-chat}
+\end{figure}
+
+\subsection{An example report, line by line}
+\label{sec:ops-report}
+
+Figure~\ref{fig:ops-report} is the full report, again unedited. It is worth
+reading as a data structure, because its four blocks answer four different
+questions.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\textwidth]{figs/telegram_report.png}
+\caption{The completion report for the \texttt{paperGPU\_big} A100 run
+(Table~\ref{tab:3d-big}, left column), as delivered to Telegram: header,
+progress digest with the calibration and its budget clamp, the policy summary,
+and the run's own gate block. Reproduce with
+\texttt{python SCRIPTS/make\_telegram\_figures.py}, which builds the text with
+\texttt{notify\_runs.build\_message} from the driver log.}
+\label{fig:ops-report}
+\end{figure}
+
+\paragraph{The header} names the run and its terminal state
+(\texttt{finished} or \texttt{FAILED}). A message that never arrives is itself
+information: the watcher only sends on a marker, so silence after the expected
+wall time means the driver died rather than the run failed.
+
+\paragraph{The progress digest} carries the calibration
+($18.656$\,s per full-archive evaluation), the budget clamp it implies
+($5400$\,s turns $400$ evaluations into $96$), and every multistart with its own
+objective. This is the block that makes a run auditable: the clamp is a number
+in a message, not a difference between a plan and a convergence plot, and the
+three starts are visible separately, which is how the degenerate
+$\mathbf{q}^\ast=\mathbf{0}$ runs of Section~\ref{sec:ops-failures} were
+diagnosed rather than averaged away.
+
+\paragraph{The summary} is the answer: the policy, the total installed rate, the
+number of active wells, the train and test objectives, the measured reliability
+and the mean cleanup time. Everything the thesis quotes comes from these five
+lines.
+
+\paragraph{The gate tail} repeats the run's own pass/fail block
+(Table~\ref{tab:3d-big}), which is what makes the message falsifiable rather
+than merely informative: the reliability gate is printed as \texttt{False} in the
+same message that reports the numbers, so the negative result cannot be lost in
+transcription.
+
+A detail that the figure makes concrete: the report is generated from the
+driver's stdout, not from the VM's result files. That is why it survives the loss
+of the VM --- the numbers in it are the ones that were streamed home while the
+session was alive, and the artifacts (\texttt{colab3d\_results.zip}) are a
+separate, later errand. It is also why the report can arrive while the artifacts
+cannot: the message is a side effect of the run, the zip is a side effect of the
+session still existing.
 
 \section{What went wrong, and what the channel does about it}
 \label{sec:ops-failures}

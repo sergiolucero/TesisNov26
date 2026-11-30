@@ -121,7 +121,7 @@ Three local processes and one remote VM per run, with no server component:
 \begin{verbatim}
 /launch <preset> [gpu] [dtype] [budget] [n_starts]
 /launch preset=paperGPU gpu=A100 dtype=float64 budget=90 n_starts=3
-/presets        /runs        /status <label>        /logs <label> [n]
+/presets     /jobs     /runs     /status <label>     /logs <label> [n]
 /ping           /help        /stop  (refused, on purpose)
 \end{verbatim}
 
@@ -143,6 +143,16 @@ the only user text that reaches the filesystem --- is filtered to
 \texttt{[A-Za-z0-9.\_-]} and truncated. Nothing is interpolated into a shell: the
 process is started with an argument vector, so a message cannot introduce a
 semicolon, a pipe or a path.
+
+\texttt{/jobs} is the answer to a specific failure rather than a convenience.
+A row in the registry says a run was \emph{started}; it does not say the driver
+is still alive, and on this project a local driver has died mid-run while the VM
+kept working, leaving a run that looks registered and produces nothing
+(Section~\ref{sec:ops-failures}). So \texttt{/jobs} reports, per live run, the
+minutes elapsed, the minutes of budget left, the attempt counter, and how long
+the log files have been silent; a run whose log has not grown for fifteen
+minutes is labelled \texttt{STALE} instead of healthy. That single number is
+what separates ``Colab is slow'' from ``nobody is driving''.
 
 Three deliberate omissions. There is no \texttt{/stop}: the VM is released by the
 driver, and killing it from the chat leaves a half-run with no artifacts ---

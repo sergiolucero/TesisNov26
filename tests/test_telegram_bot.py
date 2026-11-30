@@ -66,6 +66,64 @@ class BuildCommandIsAcceptedByTheWrapper(unittest.TestCase):
                          "out3d_colab/paperGPU_T4_float32")
 
 
+class JobsShowsOnlyLiveRuns(unittest.TestCase):
+    """/jobs answers "is anything running, and is it still alive?"."""
+
+    def _bot(self, rows=()):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        reg = tb.Registry(tmp / "runs.json")
+        for label, status, started, log in rows:
+            run = tb.Run(label=label, spec={"attempts": 6, "budget": 180},
+                         started=started, status=status, log=str(log),
+                         err=str(tmp / f"{label}.err"))
+            reg.add(run)
+        return tb.Bot("0:test", {"1"}, registry=reg, sender=lambda c, t: True,
+                      launcher=lambda a, c: 0, cwd=tmp, log_dir=tmp)
+
+    def test_nothing_running(self):
+        self.assertIn("no jobs running", self._bot().command("/jobs"))
+
+    def test_finished_runs_are_not_jobs(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bot = self._bot([("old", "done", time.time() - 600, tmp / "old.log")])
+        self.assertIn("no jobs running", bot.command("/jobs"))
+        self.assertIn("1 finished run", bot.command("/jobs"))
+
+    def test_live_run_reports_age_budget_and_progress(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = tmp / "live.log"
+        log.write_text("[3d] 19:53:18 calibration: 18.656 s per full-archive"
+                       " evaluation (est. 22783s for 400x3 evals)\n", encoding="utf-8")
+        bot = self._bot([("live", "running", time.time() - 34 * 60, log)])
+        text = bot.command("/jobs")
+        self.assertIn("1 job(s) running", text)
+        self.assertIn("34 min in", text)
+        self.assertIn("146 min left of 180", text)
+        self.assertIn("log live now", text)
+        self.assertIn("calibration: 18.656", text)
+
+    def test_silent_log_is_called_stale(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = tmp / "dead.log"
+        log.write_text("=== attempt 2026-11-30 04:38:24 ===" + chr(10), encoding="utf-8")
+        old = time.time() - 3600
+        import os
+        os.utime(log, (old, old))
+        bot = self._bot([("dead", "running", time.time() - 120 * 60, log)])
+        text = bot.command("/jobs")
+        self.assertIn("STALE: silent 60 min", text)
+        self.assertNotIn("log live", text)
+
+    def test_overrun_is_flagged(self):
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        bot = self._bot([("slow", "retrying", time.time() - 200 * 60,
+                          tmp / "slow.log")])
+        self.assertIn("20 min OVER 180", bot.command("/jobs"))
+
+    def test_help_mentions_jobs(self):
+        self.assertIn("/jobs", tb.HELP)
+
+
 class ArgparseErrorIsNotRetried(unittest.TestCase):
     def test_rc2_stops_immediately(self):
         tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))

@@ -119,6 +119,7 @@ bot dies with the terminal, and the bot is the thing holding the conversation.
 | :--- | :--- |
 | `/launch <preset> [gpu] [dtype] [budget] [n_starts]` | validates against the whitelist, then runs the supervisor |
 | `/presets` | the grids you may ask for |
+| `/jobs` | only what is live: minutes in, budget left, attempt, and how long the log has been silent (quiet for 15 min is reported `STALE`) |
 | `/runs` | every registered run, one line, with age and attempt count |
 | `/status <label>` | calibration, budget clamp, `-> f=`, `q*`, reliability, gates |
 | `/logs <label> [n]` | last `n` lines of that run's driver log |

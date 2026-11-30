@@ -102,6 +102,7 @@ DTYPE_FOR_GPU = {"T4": "float32", "A100": "float64"}  # sensible defaults
 BUDGET_RANGE = (10, 180)      # minutes of VM time; above this the clamp is moot
 N_STARTS_RANGE = (1, 4)
 ATTEMPTS_RANGE = (1, 20)
+LIVE_STATUS = ("queued", "running", "retrying")  # a row only means something if it is here
 
 HELP = """I can start and watch simulations.
 
@@ -109,6 +110,7 @@ HELP = """I can start and watch simulations.
     e.g. /launch paperGPU A100 float64 90 3
     defaults: gpu T4, dtype from the card, budget 90 min, 3 starts
 /presets      the grids you may ask for
+/jobs         what is running right now, and how recently it last said anything
 /runs         registered runs, one line each
 /status <label>
 /logs <label> [n]
@@ -293,7 +295,7 @@ class Registry:
         # A queued/running entry cannot survive the bot restarting: the thread
         # that owned it is gone.  Say so instead of reporting a live run forever.
         stale = [r for r in self.runs.values()
-                 if r.status in ("queued", "running", "retrying")]
+                 if r.status in LIVE_STATUS]
         for run in stale:
             run.status = "interrupted"
         if stale:
@@ -323,8 +325,7 @@ class Registry:
         save_json(self.path, rows)
 
     def running(self) -> list[Run]:
-        return [r for r in self.runs.values() if r.status in ("queued", "running",
-                                                              "retrying")]
+        return [r for r in self.runs.values() if r.status in LIVE_STATUS]
 
 
 # --- the supervisor thread ---------------------------------------------------
@@ -402,6 +403,66 @@ def summarise(run: Run) -> str:
         age = 0.0
     return (f"{run.label}: {run.status} | {age / 60:.0f} min"
             f" | attempt {run.attempt}/{run.spec.get('attempts', '?')}")
+
+
+def _quiet_minutes(paths: list[str], now: float) -> float | None:
+    """Minutes since these files last changed; None if none of them exist."""
+    stamps = []
+    for p in paths:
+        try:
+            stamps.append(Path(p).stat().st_mtime)
+        except OSError:
+            continue
+    return None if not stamps else max(0.0, now - max(stamps)) / 60.0
+
+
+def _last_progress(path: str) -> str:
+    """The last log line that looks like progress, not a bare attempt header."""
+    keep = ("grid", "[kl]", "archives", "calibration", "budget",
+            "multi-start", "-> f=", "results ->", "zipped ->")
+    lines = [l.strip() for l in tail(path, 400).splitlines()
+             if l.strip() and any(k in l for k in keep)]
+    return lines[-1] if lines else ""
+
+
+def jobs_report(registry: Registry, now: float | None = None,
+                stale_min: float = 15.0) -> str:
+    """``/jobs``: only what is live, with a freshness check per job.
+
+    The registry alone cannot tell a working driver from a dead one, and that
+    distinction is the whole question when a run is late.  So each job reports
+    how long its log and err files have been silent: a run whose log has not
+    grown for a quarter of an hour is called stale rather than healthy.
+    """
+    now = time.time() if now is None else now
+    live = [r for r in registry.runs.values() if r.status in LIVE_STATUS]
+    if not live:
+        done = len(registry.runs)
+        return "no jobs running" if not done else (
+            f"no jobs running ({done} finished run(s) on file; /runs)")
+    rows = []
+    for run in sorted(live, key=lambda r: r.started):
+        minutes = (now - run.started) / 60.0
+        budget = float(run.spec.get("budget") or 0.0)
+        parts = [f"{run.label}: {run.status}", f"{minutes:.0f} min in",
+                 f"attempt {run.attempt}/{run.spec.get('attempts', '?')}"]
+        if budget:
+            left = budget - minutes
+            parts.append(f"{left:.0f} min left of {budget:.0f}" if left >= 0
+                         else f"{-left:.0f} min OVER {budget:.0f}")
+        quiet = _quiet_minutes([run.log or run.spec.get("log", ""),
+                                run.err or run.spec.get("err", "")], now)
+        if quiet is None:
+            parts.append("no log yet")
+        elif quiet >= stale_min:
+            parts.append(f"STALE: silent {quiet:.0f} min")
+        else:
+            parts.append("log live now" if quiet < 1
+                         else f"log live {quiet:.0f} min ago")
+        row = " | ".join(parts)
+        last = _last_progress(run.log or run.spec.get("log", ""))
+        rows.append(row + (f"\n  {last[:160]}" if last else ""))
+    return f"{len(live)} job(s) running\n\n" + "\n".join(rows)
 
 
 def status_report(run: Run) -> str:
@@ -491,6 +552,8 @@ class Bot:
                                      " [budget] [n_starts]")
                 spec = parse_launch(args)
                 return self.launch(spec)
+            if name == "/jobs":
+                return jobs_report(self.registry)
             if name == "/runs":
                 if not self.registry.runs:
                     return "no runs registered yet"
@@ -509,7 +572,7 @@ class Bot:
                 return status_report(run)
             if name in ("/quit", "/exit", "/stop"):
                 return ("I cannot stop a run: the VM is released by the driver."
-                        " Use /runs to see what is live.")
+                        " Use /jobs to see what is live.")
             raise UsageError(f"unknown command {name!r}; try /help")
         except UsageError as exc:
             return f"not doing that: {exc}"
@@ -519,7 +582,7 @@ class Bot:
     def launch(self, spec: LaunchSpec) -> str:
         label = spec.resolved_label()
         if label in self.registry.runs and \
-                self.registry.runs[label].status in ("queued", "running", "retrying"):
+                self.registry.runs[label].status in LIVE_STATUS:
             return f"{label} is already {self.registry.runs[label].status}"
         self.log_dir.mkdir(parents=True, exist_ok=True)
         log = self.log_dir / f"{label}.bot.log"

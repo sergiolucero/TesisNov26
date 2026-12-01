@@ -1,0 +1,77 @@
+CERTIFICATION AT 10x THE TEST SET  (2026-12-01)
+===============================================
+
+WHY
+---
+Every run above was scored on m_test = 128.  At that size a Wilson interval
+around a reliability of 0.96 spans about +/-5 points -- wider than the 2.3-point
+margin the gate (reliability >= 0.94) is checking.  So the gate was being applied
+to a number that cannot resolve it.  This experiment re-scores five existing
+policies on 2048 fresh held-out scenarios each (seeds 600000+, disjoint from
+training seeds 1000+ and from the original test seeds 500000+).
+
+HOW  (parallel, two cards)
+--------------------------
+SCRIPTS/certify_gpu.py is a single self-contained file (colab run ships exactly
+one .py, so it clones the repo at a pinned commit and imports the real physics
+from full3D_colab_run.py).  It rebuilds each policy's exact problem from its own
+run_config.json / policy.json / metrics.json -- grid, aquifer, KL basis, wells,
+cost model -- and evaluates only that q*, nothing else.
+
+  T4   float32  seeds 600000-601023   5 jobs x 1024 scenarios   2467 s
+  A100 float64  seeds 601024-602047   5 jobs x 1024 scenarios   1676 s
+  launched concurrently via out3d_colab/cert_t4.bat and cert_a100.bat
+  merged by SCRIPTS/certify_report.py -> DOCS/certification.txt
+
+Each card is a cross-precision replication of the other: all five policies agree
+within sampling noise, with relative differences in mean cost <= 1.6e-4.
+
+RESULTS  (combined n = 2048 per policy)
+---------------------------------------
+policy              sum q*   reported(128)   measured(2048)   Wilson 95%
+paper_4well          50.00      0.969          0.9727        [0.9647, 0.9789]
+paper_1well_m256     26.05      0.945          0.9731        [0.9652, 0.9793]
+paper_1well_m64      24.96      0.914          0.9604        [0.9511, 0.9681]
+paperGPU_2well       35.16      0.961          0.9565        [0.9468, 0.9646]
+big_capacity        200.00  0.070/0.102        0.1963        [0.1797, 0.2141]
+
+Four of five are certified (lower Wilson bound clears 0.94).  The wide-box
+capacity policy is not, and is five times short of the gate.
+
+WHAT THIS OVERTURNS
+-------------------
+1. "The one-well paper policy fails the gate (0.914)."  It is 0.9604.  The
+   128-scenario draw was unlucky by 4.6 points, and the whole "the cheap basin
+   is not certifiable" argument rested on that draw.
+2. "Quadrupling M_train 64 -> 256 lifted reliability 0.914 -> 0.945 across the
+   gate."  Measured properly the two policies are 0.9604 and 0.9731, 1.3 points
+   apart with overlapping intervals; the lift was chasing the same bad draw.
+3. "The wide box reaches 0.070 (T4) / 0.102 (A100)."  It reaches 0.196.  The
+   negative conclusion survives -- 200 m3/d buys a fifth of the required
+   reliability -- but the number was a low tail draw.
+Only the four-well figure held: 0.969 -> 0.973.
+
+TIMING / COST MODEL (measured, not estimated)
+---------------------------------------------
+per-scenario wall clock, chunk=32, one thread of a GPU:
+  32x16x8     (4 096 cells)   T4 0.060 s   A100 0.083 s
+  64x32x16    (32 768 cells)  T4 0.302 s   A100 0.206 s
+  64x128x16   (131 072 cells) T4 1.925 s   A100 1.170 s
+So certifying one policy at n=2048 costs ~2 min (paper), ~10 min (paperGPU) or
+~65 min (big box) of GPU time.  This is an evaluation pass, not a search: it is
+1-2% of what the corresponding optimization run cost.
+
+FOOTGUNS
+--------
+* `colab run` uploads a single script file -- no directory, no zip.  Anything the
+  script needs must be fetched at runtime (certify_gpu.py git-clones the repo) or
+  baked in (the policy specs are copied into the file by
+  SCRIPTS/make_certify_gpu.py).
+* A process pool dies on the VM with BrokenProcessPool: a Colab kernel executes
+  the script with no importable __main__, so spawn cannot re-import it.  Shard
+  with separate jobs or separate cards instead.
+* The launcher passed --out with a Windows backslash; on the VM
+  "out3d_colab\certify_t4" became ONE directory whose name contains a backslash,
+  so the download path had to quote it.  Use forward slashes in --out.
+* Windows .bat: %TIME% inside a for-loop body is expanded once at parse time, so
+  every "=== attempt N ===" line carries the same timestamp.  Use !TIME!.

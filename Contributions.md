@@ -45,6 +45,11 @@ genuine local minima**:
 | four wells, 50 m³/d | 547 606 | 1.000 | 557 559 | 0.969 |
 | one well, 25 m³/d | 455 747 | 0.984 | 639 489 | 0.914 |
 
+(Measured on the 128-scenario test set. At 2048 held-out scenarios the same two
+policies score 0.9727 [0.9647, 0.9789] and 0.9604 [0.9511, 0.9681]: the basins are
+genuine, but the reliability gap between them is sampling noise — see the
+certification lesson below.)
+
 The cheaper-in-sample solution is the one that overfits. The batched search
 minimizes the training objective *more* aggressively and finds the fragile
 basin; the serial search stops in the robust one. This is a general warning:
@@ -149,9 +154,11 @@ translated to y = 200), so discretization, horizon, costs and scenario regime
 are unchanged and only the box moves. Result, on both cards and in both dtypes:
 the search pins **all nine wells at Q_max = 200 m3/d** and reaches test
 reliability **0.070** (T4 f32, 9/128, Wilson [0.037, 0.128]) and **0.102**
-(A100 f64, 13/128, [0.060, 0.166]) --- a factor of ten below the 0.94 gate, and
-5.7x the pumping of the policy it is testing. Reliability 0.961 -> 0.070 is not
-a harder optimization; it is a different aquifer.
+(A100 f64, 13/128, [0.060, 0.166]) on the 128-scenario test set, and **0.196**
+[0.180, 0.214] when the same policy is re-scored on 2048 held-out scenarios ---
+still a factor of five below the 0.94 gate, and 5.7x the pumping of the policy it
+is testing. Reliability 0.961 -> 0.196 is not a harder optimization; it is a
+different aquifer.
 
 Four lessons:
 
@@ -235,10 +242,27 @@ at the objective and decisive at a marginal reliability gate.
   traces to $\alpha M$ being small. The fix is more scenarios or
   variance-reduced tail estimators [5]; either is a change to the *estimation*, not
   the optimizer. Our own experiment confirms the direction and its limit: quadrupling
-  $M_{\text{train}}$ from 64 to 256 (αM from 3.2 to 12.8 tail draws) lifts the
-  fragile one-well policy from test reliability 0.914 to 0.945 — past the gate — but
-  does *not* switch the optimizer to the robust 4-well basin (0.969); more data makes
-  a cheap design honest, not robust.
+  $M_{\text{train}}$ from 64 to 256 (αM from 3.2 to 12.8 tail draws) moves the
+  one-well policy from 0.914 to 0.945 on the 128-scenario test set, but does *not*
+  switch the optimizer to the robust 4-well basin, and at 2048 scenarios the two
+  designs are 0.9604 and 0.9731 — overlapping intervals. More data sharpens the
+  tail estimate; it did not close a reliability gap that existed.
+
+- **A reliability gate needs a test set big enough to resolve it.** The 0.94 gate
+  was checked against 128 scenarios, where a Wilson interval spans about ±5 points —
+  wider than the two-point margin being tested. Re-scoring five policies on 2048
+  held-out scenarios each (T4 f32 and A100 f64 in parallel, disjoint seed ranges,
+  40 min per card) certified four of them and refuted the arithmetic of three
+  published claims: the "fragile" one-well policy is 0.960 not 0.914, the wide-box
+  capacity policy is 0.196 not 0.070, and the M=256 "lift" compares two overlapping
+  intervals. Only the four-well 0.969 held (0.973). Certification is an evaluation
+  pass, not a longer search: an hour of GPU per claim.
+
+- **Two dtypes, one answer.** The same policies scored on float32 (T4) and float64
+  (A100) agree within sampling noise on all five, with relative differences in mean
+  cost at most 1.6e-4. Double precision buys fidelity in the transport solve, not a
+  different optimization result — so the A100-vs-T4 timing comparisons are the only
+  place dtype really matters here.
 
 - **Verification gates as a public standard.** The project runs every result
   through explicit gates (mass balance to $10^{-9}$, reproducibility, 2D/3D

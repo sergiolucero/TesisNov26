@@ -3,10 +3,12 @@
 % Standalone: compiles on its own (`pdflatex summary.tex`), and is deliberately
 % NOT part of the assembled thesis (build_tex.py's DEFAULT_CHAPTERS does not list
 % it).  It exists so that the question "which of these runs actually says
-% something?" has one answer in one page, drawn from the metrics.json of each
-% run rather than from memory.
+% something?" has one answer in a couple of pages, drawn from the metrics.json of
+% each run rather than from memory.
 %
-% Numbers are quoted from out3d_colab/<run>/metrics.json.  The level-3 runs are
+% The certification table comes from SCRIPTS/certify_gpu.py, run on two Colab
+% GPUs in parallel (T4 float32, A100 float64, disjoint seed ranges), merged by
+% SCRIPTS/certify_report.py into DOCS/certification.txt.  The level-3 runs are
 % excluded: they converged to the degenerate no-pumping corner q* = 0 and are
 % archived under out3d_colab/void_degenerate/ for the record of the mistake.
 
@@ -19,6 +21,7 @@
 \usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
 
 \newcommand{\mth}{\ensuremath{\,\mathrm{m}^3/\mathrm{d}}}
+\newcommand{\wif}[1]{{\small [#1]}}
 
 \title{What the simulations establish}
 \author{Remediation study --- run record}
@@ -31,9 +34,8 @@
 A run is called \emph{vacuous} here if its optimum is the do-nothing policy
 $\mathbf{q}^\ast = \mathbf{0}$. Such a run satisfies the reliability gate for the
 wrong reason: if nothing is pumped, nothing can violate the compliance
-constraint, and the gate reports success without testing the design. The
-reliability gate is $\text{test reliability} \ge 1-\alpha-1\% = 0.94$ with
-$\alpha = 0.05$.
+constraint, and the gate reports success without testing the design. The gate is
+$\text{reliability} \ge 1-\alpha-1\% = 0.94$ with $\alpha = 0.05$.
 
 \section*{Runs with a non-vacuous, gate-passing policy}
 
@@ -61,10 +63,8 @@ run & grid & $M_{\text{train}}/M_{\text{test}}$ & $\sum q^\ast$ [\mth] & wells &
 \noindent
 The same preset lands in two different basins: \texttt{run\_paper\_local}
 (numpy) finds four wells at $12.5\mth$ each, while \texttt{run\_paper\_torch}
-finds a single well at $24.96\mth$ and scores $0.914$, just under the gate.
-Quadrupling $M_{\text{train}}$ to 256 lifts that one-well policy to $0.945$,
-i.e.\ it clears the gate but does not move to the four-well basin. The search,
-not the physics, decides which of the two answers a run returns.
+finds a single well at $24.96\mth$. The search, not the physics, decides which
+of the two answers a run returns.
 
 \section*{Runs that pump and still fail}
 
@@ -78,8 +78,7 @@ conclusion rather than a number.
 \toprule
 run & grid & $\sum q^\ast$ [\mth] & wells & test rel. & reading \\
 \midrule
-\texttt{run\_paper\_torch}          & $32\times16\times8$  & 24.96          & 1 & 0.914 & fragile one-well \\
-\texttt{run\_paperGPU\_big} (A100)  & $64\times128\times16$ & 200.0 (cap.)  & 9 & 0.102 & capacity, no compliance \\
+\texttt{run\_paperGPU\_big} (A100)  & $64\times128\times16$ & 200.0 (cap.)  & 9 & 0.102 & capacity buys no compliance \\
 \texttt{run\_paperGPU\_big} (T4)    & $64\times128\times16$ & 200.0 (cap.)  & 9 & 0.070 & same, within sampling noise \\
 \bottomrule
 \end{tabular}
@@ -90,8 +89,72 @@ The wide box is the important negative result. The $64\times32\times16$ optimum
 put $34.57$ of its $35.16\mth$ into one well sitting $1.56$\,m from the
 $y=0$ no-flow face. Quadrupling the transverse extent removes that face from
 reach, and the best policy found spends the entire $200\mth$ capacity on nine
-active wells and still violates compliance in $90$--$93\%$ of realisations.
-A cheap optimum can be a boundary artifact; widening the domain is what shows it.
+active wells and still violates compliance in most realisations. A cheap optimum
+can be a boundary artifact; widening the domain is what shows it.
+
+\section*{Ten times the scenarios, on two GPUs at once}
+
+Every number above rests on $128$ test scenarios, where the Wilson interval is
+about $\pm 5$ points --- wider than the gate it is being compared against. So the
+five policies were re-scored on $2048$ fresh held-out scenarios each
+(seeds $600\,000+$, disjoint from training and from the original test seeds),
+split across a T4 (float32, seeds $600\,000$--$601\,023$) and an A100
+(float64, seeds $601\,024$--$602\,047$) running concurrently. Scenario shards are
+independent solves, so the work is embarrassingly parallel; both cards finished
+in under $2500$\,s.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{lcccc}
+\toprule
+policy & $\sum q^\ast$ [\mth] & reported & measured & Wilson 95\% \\
+\midrule
+\texttt{paper\_4well}      & 50.00 & 0.969 & $0.9727$ & \wif{0.9647, 0.9789} \\
+\texttt{paper\_1well\_m256} & 26.05 & 0.945 & $0.9731$ & \wif{0.9652, 0.9793} \\
+\texttt{paper\_1well\_m64}  & 24.96 & 0.914 & $0.9604$ & \wif{0.9511, 0.9681} \\
+\texttt{paperGPU\_2well}    & 35.16 & 0.961 & $0.9565$ & \wif{0.9468, 0.9646} \\
+\texttt{big\_capacity}      & 200.0 & 0.070 / 0.102 & $0.1963$ & \wif{0.1797, 0.2141} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+Four of the five policies are certified at this sample size (the lower Wilson
+bound clears $0.94$): {\sloppy\texttt{paper\_4well},
+\texttt{paper\_1well\_m256}, \texttt{paper\_1well\_m64} and --- by less than
+a point --- \texttt{paperGPU\_2well}.\par} The wide-box capacity policy is not:
+it is five times short of the gate.
+
+\noindent
+Three things follow.
+
+\textbf{The 128-scenario numbers were noise, in both directions.} The fragile
+one-well policy reported at $0.914$ --- a full three points \emph{below} the gate,
+and the basis of a published claim that it was not certifiable --- is really
+$0.960$. The wide-box policy reported at $0.070$/$0.102$ is really $0.196$. The
+four-well policy, reported at $0.969$, is $0.973$: the one number that held.
+
+\textbf{The M-lift story has to be rewritten.} Quadrupling $M_{\text{train}}$
+from $64$ to $256$ was credited with lifting test reliability $0.914 \to 0.945$
+across the gate. At $n=2048$ the two policies are $0.9604$ and $0.9731$ --- both
+comfortably certified, differing by $1.3$ points, with overlapping intervals. The
+lift was measured against a baseline draw that was unlucky by $4.6$ points.
+
+\textbf{Both basins are usable, so the real distinction is cost, not
+feasibility.} Four wells at $12.5\mth$ each cost $\approx 5.48\times10^5$; one
+well at $24.96\mth$ costs $\approx 4.55\times10^5$. The cheap one-well policy is
+no less reliable than the expensive four-well one --- it simply relies on a single
+well remaining operable for the life of the remediation.
+
+The only conclusion that survives the larger ensemble unchanged is the negative
+one: $200\mth$ of pumping in the wide box buys $0.20$ reliability against a
+$0.94$ requirement. Sampling noise cannot explain a factor of five.
+
+\noindent
+{\small Float32 (T4) and float64 (A100) agree within sampling noise on every
+policy, with relative differences in mean cost $\le 1.6\times10^{-4}$: at these
+model sizes double precision buys fidelity, not different answers.}
 
 \section*{What is excluded, and why}
 
@@ -105,39 +168,15 @@ contracted. The resulting reliability of $1.000$ is the vacuous kind described
 above. The level-2 run is excluded as well: it died with
 \texttt{Connection was lost} after calibration and produced no result.
 
-\section*{The caveat that limits every row above}
-
-The gate is applied to a point estimate, and at $M_{\text{test}}=128$ the
-sampling error is wider than the margin the gate is checking. Wilson $95\%$
-intervals:
-
-\begin{center}
-\small
-\begin{tabular}{lccc}
-\toprule
-run & hits / $M_{\text{test}}$ & estimate & Wilson interval \\
-\midrule
-\texttt{run\_paperGPU}      & 123/128 & 0.961 & $[0.912,\,0.983]$ \\
-\texttt{run\_paper\_local}  & 124/128 & 0.969 & $[0.922,\,0.988]$ \\
-\texttt{run\_paper\_m256}   & 121/128 & 0.945 & $[0.891,\,0.973]$ \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-\noindent
-No interval excludes $0.94$. The defensible statement is therefore
-\emph{no run is shown to be unreliable at $128$ test scenarios}, not
-\emph{these policies are certified at $94\%$}. Raising $M_{\text{test}}$, not
-adding starts, is what would turn the second claim into a supported one --- and
-\texttt{run\_paper\_m256} shows the margin is a single realisation wide.
-
 \section*{Where the evidence is}
 
-Every number above is read from \texttt{out3d\_colab/<run>/metrics.json}, with
-the corresponding \texttt{policy.json}, \texttt{run\_config.json} and figures
-collected from the VM at the end of each run. The dashboard at
-\url{http://127.0.0.1:5000} serves the same files. The degenerate runs are kept,
-not deleted, under \texttt{out3d\_colab/void\_degenerate/}: an experiment that
+Every run number is read from \path{out3d_colab/<run>/metrics.json};
+every certification number from
+\path{out3d_colab/certify_t4/results.json} and
+\path{out3d_colab/certify_a100/results.json}, merged into the table
+\path{DOCS/certification.txt}. The dashboard at
+\url{http://127.0.0.1:5000} serves the run figures. The degenerate runs are kept,
+not deleted, under \path{out3d_colab/void_degenerate/}: an experiment that
 fails because of its design is worth more as a recorded mistake than as an
 absence.
 

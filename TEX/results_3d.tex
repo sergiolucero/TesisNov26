@@ -295,7 +295,9 @@ attributed to either alone.
 Re-running the \emph{paper} preset --- the same $32\times16\times8$ grid, the
 same $1419$ KL modes and the same nine wells, byte for byte --- through the
 float32 torch backend reproduces the southern well, now $25$\,m$^3$/d, with
-train reliability $0.984$ and test reliability $0.914$, below the $0.94$ gate.
+train reliability $0.984$ and test reliability $0.914$ on the $128$-scenario
+sample, which is below the $0.94$ gate --- and, as
+Section~\ref{sec:3d-certify} shows, an artifact of that sample.
 The decisive check scores both policies on the NumPy/SciPy reference, one
 archive, no torch (Table~\ref{tab:3d-rescore}):
 
@@ -334,17 +336,23 @@ exactly the limited sense the diagnosis predicts. Re-running the paper preset
 with $M_{\text{train}}=256$ (four times the scenarios; the batched backend
 amortizes this to $2.4$\,s per full-archive evaluation, only $2\times$ the
 $M=64$ cost) returns the same single southern well, now $26.0$\,m$^3$/d, with
-train reliability $0.973$ and test reliability $0.945$ --- the first version of
-this policy that passes the $0.94$ gate. The sample size does not switch the
+train reliability $0.973$ and test reliability $0.945$ on the $128$-scenario
+sample --- apparently the first version of this policy that passes the $0.94$ gate.
+Section~\ref{sec:3d-certify} measures both the $M=64$ and the $M=256$ policy on
+$2048$ held-out scenarios and finds $0.9604$ and $0.9731$: both were always
+certifiable, and the gap this lift appeared to close was the same unlucky draw. The sample size does not switch the
 optimizer to the four-well basin: the single well is still $\sim$88\,k cheaper
 on the training scenarios ($J=459\,491$ against $547\,606$), so the batched
 search keeps preferring cost over robustness. What the extra data changes is the
 tail estimate. At $\alpha M = 12.8$ draws the $5\%$ tail prices the violation
 correctly and the chosen rate ($26$ against $25$\,m$^3$/d) calibrates to the
-constraint, lifting test reliability from $0.914$ to $0.945$ and cutting test
-CVaR from $0.43$ to $0.29$. The robust four-well design remains more reliable
-($0.969$) than the cheap one-well design; a larger sample makes the cheap
-design \emph{honest}, not \emph{robust}.
+constraint, so the chosen rate ($26$ against $25$\,m$^3$/d) calibrates to the
+constraint. The $128$-scenario score of $0.945$ against $0.914$ overstates what
+that bought: on $2048$ scenarios the two policies differ by $1.3$ points, with
+overlapping intervals (Table~\ref{tab:3d-certify}). The robust four-well design
+remains as reliable as the cheap one-well design; what the larger training sample
+buys is an honest tail estimate for the cheap design, not a difference in
+reliability that a $128$-scenario test can see.
 
 The resolution question has a clean answer, because the same southern well is
 what the fine grid returns. At $64\times32\times16$ the NumPy re-score of the
@@ -519,7 +527,8 @@ that traffic.
     $\sum_i q^*_i$ (m$^3$/d) & $35.16$ & $\mathbf{200.0}$ ($Q_{\max}$) & $\mathbf{200.0}$ ($Q_{\max}$) \\
     active wells & $2$ of $9$ & $9$ of $9$ & $9$ of $9$ \\
     train reliability & $1.000$ & $0.188\,[0.111,0.300]$ & $0.234\,[0.147,0.351]$ \\
-    test reliability & $0.961$ & $\mathbf{0.070}\,[0.037,0.128]$ & $\mathbf{0.102}\,[0.060,0.166]$ \\
+    test reliability ($n=128$) & $0.961$ & $\mathbf{0.070}\,[0.037,0.128]$ & $\mathbf{0.102}\,[0.060,0.166]$ \\
+    test reliability ($n=2048$) & $0.9565\,[0.9468,0.9646]$ & \multicolumn{2}{c}{$\mathbf{0.1963}\,[0.1797,0.2141]$} \\
     test $J$ & $492\,973$ & $1\,098\,284$ & $1\,098\,259$ \\
     test $\mathcal{G}$ (mean) & $<0$ & $1.88$ & $1.74$ \\
     mean cleanup & $141$\,d & $3393$\,d & $3279$\,d \\
@@ -602,7 +611,89 @@ quadruple the dimension the answer leans on: it costs one preset, two cards and
 ninety minutes, and it changes the conclusion from ``$35$\,m$^3$/d suffices'' to
 ``$200$\,m$^3$/d does not''. Negative results of this kind are cheap here, and the
 alternative --- reporting $0.961$ from the box that contains the face --- would
-have been a false positive with no defence.
+have been a false positive with no defence. Both numbers were then re-measured on
+$2048$ scenarios (Section~\ref{sec:3d-certify}): the narrow-box figure holds at
+$0.9565$, and the wide-box figure is $0.196$ rather than $0.070$ --- sixteen
+times its distance from the gate is still a factor of five, which is what makes
+the negative result trustworthy.
+
+\subsection{How many test scenarios does the gate need?}
+\label{sec:3d-certify}
+
+Every reliability quoted so far is a fraction of $128$ test scenarios, and at
+that sample size the Wilson interval around $0.96$ is roughly $\pm 5$ points ---
+wider than the two-point margin the $0.94$ gate is checking. The gate has been
+applied to numbers that cannot resolve it. This subsection measures the same five
+policies on $2048$ fresh scenarios each, drawn from seeds disjoint from both the
+training set and the original test set, to see which of the published conclusions
+survive.
+
+The experiment (\texttt{SCRIPTS/certify\_gpu.py}, driver
+\texttt{SCRIPTS/certify\_report.py}) rebuilds each policy's exact problem from its
+own \texttt{run\_config.json}, \texttt{policy.json} and \texttt{metrics.json} ---
+grid, aquifer, KL basis, wells and cost model --- and re-evaluates only the
+chosen $\mathbf{q}^\ast$ and nothing else. Scenario solves are independent, so the
+scenario axis shards cleanly: a T4 (float32) took seeds $600\,000$--$601\,023$ and
+an A100 (float64) took $601\,024$--$602\,047$, concurrently, $5120$ scenarios in
+under $2500$\,s per card. The two cards therefore also serve as a cross-precision
+replication, and they agree on every policy within sampling noise, with relative
+differences in mean cost at most $1.6\times10^{-4}$.
+
+\begin{table}[t]
+  \centering
+  \caption{Reliability on $2048$ held-out scenarios against the $128$-scenario
+    figures the runs reported. ``Certified'' means the lower Wilson $95\%$ bound
+    clears the $0.94$ gate at this sample size.}
+  \label{tab:3d-certify}
+  \begin{tabular}{@{}lrrrl@{}}
+    \toprule
+    policy & $\sum_i q^*_i$ & reported & measured & Wilson $95\%$ \\
+    & (m$^3$/d) & ($n=128$) & ($n=2048$) & \\
+    \midrule
+    four wells (\texttt{paper}) & $50.00$ & $0.969$ & $0.9727$ & $[0.9647,\,0.9789]$ \\
+    one well, $M_{\text{train}}=256$ & $26.05$ & $0.945$ & $0.9731$ & $[0.9652,\,0.9793]$ \\
+    one well, $M_{\text{train}}=64$ & $24.96$ & $0.914$ & $0.9604$ & $[0.9511,\,0.9681]$ \\
+    \texttt{paperGPU}, two wells & $35.16$ & $0.961$ & $0.9565$ & $[0.9468,\,0.9646]$ \\
+    \texttt{big}, all nine wells & $200.0$ & $0.070$ / $0.102$ & $0.1963$ & $[0.1797,\,0.2141]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Four of the five policies are certified at this sample size. The single
+exception is the wide-box capacity policy, which is five times short of the gate
+--- and that is the one conclusion the larger ensemble leaves untouched.
+
+Three of the published claims, however, do not survive. First, the one-well paper
+policy was reported at $0.914$, three points \emph{below} the gate, and the
+argument in the previous subsection was built on that failure; at $n=2048$ it is
+$0.960$. The $128$-scenario draw was unlucky by $4.6$ points. Second, the claim
+that quadrupling $M_{\text{train}}$ lifted reliability from $0.914$ to $0.945$
+across the gate compares two $128$-scenario estimates whose intervals overlap the
+gate on both sides; measured properly the two policies are $0.9604$ and $0.9731$,
+$1.3$ points apart with overlapping intervals, so the extra training samples
+sharpened the tail estimate without closing a gap that was really there. Third,
+the wide-box policy is $0.196$, not $0.070$: the earlier figure was a low tail
+draw from the same small sample. The four-well policy, reported at $0.969$, is
+$0.973$ --- the only number that held.
+
+The substantive reading changes with it. Both paper-grid basins are reliable:
+four wells at $12.5$\,m$^3$/d each cost about $5.48\times10^{5}$, one well at
+$24.96$\,m$^3$/d costs about $4.55\times10^{5}$, and the cheap one is no less
+reliable than the expensive one. What separates them is not feasibility but the
+single-well failure mode: the cheap policy requires one well to stay operable for
+the whole remediation, while the four-well policy degrades gracefully. And the
+wide-box result is not a statement about a badly-optimized search but about the
+aquifer: $200$\,m$^3$/d, five and a half times the policy that works in the
+narrow box, achieves $0.20$ reliability against a $0.94$ requirement. Sampling
+noise cannot explain a factor of five.
+
+The practical lesson is about the gate, not the policies. A $94\%$ requirement
+checked against $128$ scenarios carries a $\pm 5$ point error bar, so a run can
+pass or fail it by luck; at $2048$ scenarios the bar is $\pm 1$ point and the
+verdict is stable. Certifying a policy therefore costs one more evaluation pass at
+the end of a run, not a longer search --- an hour on one GPU for an ensemble that
+makes the difference between a claim and a coin flip.
+
 
 \section{What the plume movie shows}
 

@@ -1,0 +1,282 @@
+"""Generate SCRIPTS/certify_gpu.py: a single-file, self-bootstrapping GPU certifier.
+
+`colab run` ships exactly one .py to the VM, so the certifier must clone the
+repo itself and carry the job specs (grid, KL basis, wells, q) inline.  Those
+specs are copied verbatim from each run's run_config.json / policy.json /
+metrics.json by this generator, so nothing is retyped.
+"""
+import ast
+import json
+import pathlib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+spec = json.loads((ROOT / "SCRIPTS" / "_certify_spec.json").read_text(encoding="utf-8"))
+COMMIT = "aed5141bb4f0d0660aa310cc9118bbbfd414e45c"
+spec_lit = json.dumps(spec, indent=1, sort_keys=True)
+
+HEADER = '''#!/usr/bin/env python3
+"""certify_gpu.py -- large-ensemble reliability certification, on a Colab GPU.
+
+Why this exists
+---------------
+Every gate-passing run was scored on ``m_test = 128`` scenarios.  At that size a
+Wilson interval around 0.96 is about ``[0.91, 0.98]``, which straddles the 0.94
+gate: the runs show a policy is *not shown* unreliable, not that it is
+certified.  This script re-scores the policies on ten times more held-out
+scenarios (fresh seeds, disjoint from training 1000... and test 500000...), so
+the interval can resolve the question either way.
+
+How it runs
+-----------
+``colab run`` ships exactly one Python file to the VM, so this script is
+self-contained: it clones the thesis repo at a pinned commit, imports the real
+3D physics from ``full3D_colab_run.py`` (no duplicated solver), and evaluates
+the policies whose specs are baked in below -- grid, aquifer, KL basis, wells
+and ``q``, all copied verbatim from each run's own ``run_config.json`` /
+``policy.json`` / ``metrics.json``.
+
+Scenarios are independent solves, so the scenario axis is sharded across
+*processes* (``--workers``) and each card takes a disjoint seed range, which
+gives a cross-dtype replication of the same experiment.
+
+Usage (on the VM, or locally with --card local for a smoke test)::
+
+    python certify_gpu.py --card t4   --seed0 600000 --scenarios 1024 --dtype float32
+    python certify_gpu.py --card a100 --seed0 601024 --scenarios 1024 --dtype float64
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+REPO = "https://github.com/sergiolucero/TesisNov26"
+COMMIT = "{commit}"
+WORK = Path("/content") if Path("/content").is_dir() else Path(".")
+
+SPEC = {spec}
+'''
+
+BODY = r'''
+
+# --------------------------------------------------------------------- setup
+def _repo() -> Path:
+    """Clone the pinned commit (depth 1) and return the checkout root."""
+    here = Path("full3D_colab_run.py")
+    if here.exists():          # running inside a checkout already (local smoke)
+        return Path(".").resolve()
+    dst = WORK / "repo"
+    if (dst / "full3D_colab_run.py").exists():
+        return dst
+    if not dst.exists():
+        subprocess.run(["git", "clone", "--filter=blob:none", REPO, str(dst)],
+                       check=True, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(dst), "fetch", "--depth", "1", "origin", COMMIT],
+                   check=False, capture_output=True, text=True)
+    subprocess.run(["git", "-C", str(dst), "checkout", "--detach", COMMIT],
+                   check=False, capture_output=True, text=True)
+    return dst
+
+
+def _stats(k: int, n: int) -> dict:
+    from scipy.stats import beta as _beta
+    p = k / n
+    z = 1.959963984540054
+    d = 1.0 + z * z / n
+    c = (p + z * z / (2 * n)) / d
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d
+    return {"reliability": p, "hits": k, "n_scen": n,
+            "wilson95": [c - h, c + h],
+            "jeffreys95": [float(_beta.ppf(0.025, k + 0.5, n - k + 0.5)),
+                           float(_beta.ppf(0.975, k + 0.5, n - k + 0.5))],
+            "wilson_excludes_094": bool(c - h >= 0.94),
+            "point_clears_094": bool(p >= 0.94)}
+
+
+# ------------------------------------------------------------------ workers
+def run_shard(job: str, seed0: int, n: int, dtype: str, chunk: int,
+              out_dir: Path, threads: int, device: str) -> dict:
+    """One worker process: evaluate one policy on its own scenario range."""
+    import numpy as np
+    import torch
+
+    torch.set_num_threads(threads)
+    root = _repo()
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    import full3D_colab_run as f3
+
+    s = SPEC[job]
+    grid = f3.Grid3D(s["nx"], s["ny"], s["nz"], s["lx"], s["ly"], s["lz"])
+    aquifer = f3.Aquifer3D(K=np.full((s["nz"], s["ny"], s["nx"]), s["k0"]),
+                           kv_ratio=s["kv_ratio"], phi=s["phi"], R=s["R"],
+                           alpha_l=s["alpha_l"], alpha_th=s["alpha_th"],
+                           alpha_tv=s["alpha_tv"], decay=s["decay"])
+    kl = f3.KL3D(grid, s["sigma"], s["ell_x"], s["ell_y"], s["ell_z"],
+                 n_kl=s["n_kl"], k0=s["k0"], kv_ratio=s["kv_ratio"],
+                 target_variance=s["target_variance"],
+                 n_kl_cap=int(s.get("n_kl_cap", 16384)))
+    fwd = f3.ForwardConfig3D(
+        dt=s["dt"], nsteps=s["nsteps"], grad=s["grad"],
+        source_xyz=tuple(s["source_xyz"]), source_q=s["source_q"],
+        source_c=s["source_c"], source_days=s["source_days"],
+        history_years=s.get("history_years", 0.0),
+        compliance_xyz=[tuple(p) for p in s["compliance_xyz"]],
+        obs_xyz=[tuple(p) for p in s["obs_xyz"]], eps_well=s["eps_well"])
+    cost = f3.CostConfig3D(c_e=s["c_e"], c_w=s["c_w"], c_m=s["c_m"],
+                           c_tau=s["c_tau"], c_fail=s["c_fail"], creg=s["creg"],
+                           window_start=s["window_start"], h_min=s["h_min"],
+                           eps_time=s["eps_time"], alpha=s["alpha"],
+                           alpha_h=s["alpha_h"])
+    wells = np.asarray(s["wells"], dtype=float)
+    q = np.asarray(s["q"], dtype=float)
+    flow_chunk = int(s.get("flow_chunk", 8))
+
+    seeds = np.arange(seed0, seed0 + n, dtype=int)
+    G = np.empty(n)
+    J = np.empty(n)
+    TAU = np.empty(n)
+    MBE = np.empty(n)
+    t0 = time.time()
+    for lo in range(0, n, chunk):
+        sub = list(seeds[lo:lo + chunk])
+        scen = f3.sample_scenarios(grid, kl, sub)
+        arc = f3.TorchArchive3D(grid, aquifer, wells, scen, fwd, device=device,
+                                dtype=dtype, label=job,
+                                flow_chunk=min(flow_chunk, len(sub)))
+        ev = arc.evaluate(q, cost)
+        sl = slice(lo, lo + len(sub))
+        G[sl] = np.asarray(ev.G, dtype=float).ravel()
+        J[sl] = np.asarray(ev.J, dtype=float).ravel()
+        TAU[sl] = np.asarray(ev.tau, dtype=float).ravel()
+        MBE[sl] = np.asarray([d["mass_balance_error"] for d in ev.details])
+        del arc, ev
+        if device == "cuda":
+            torch.cuda.empty_cache()
+        done = min(lo + len(sub), n)
+        rel = float(np.mean(G[:done] <= 0.0))
+        rate = (time.time() - t0) / done
+        print("    " + job + " seed " + str(seed0) + " " + str(done) + "/" + str(n) +
+              "  rel so far " + format(rel, ".3f") +
+              "  " + format(rate, ".3f") + " s/scen  ETA " +
+              format(rate * (n - done), ".0f") + "s", flush=True)
+    wall = time.time() - t0
+    k = int(np.sum(G <= 0.0))
+    res = {"job": job, "seed0": int(seed0), "n": n, "dtype": dtype,
+           "grid": [s["nx"], s["ny"], s["nz"]], "n_kl": int(kl.n_kl),
+           "sum_q": float(np.sum(q)),
+           "active_wells": int(np.sum(q > 0.0)),
+           "mean_J": float(J.mean()),
+           "mean_tau": float(np.mean(TAU)),
+           "max_mass_balance_error": float(np.max(np.abs(MBE))),
+           "wall_s": wall, "s_per_scen": wall / n,
+           **_stats(k, n), "G": [float(x) for x in G]}
+    part = out_dir / ("part_" + job + "_s" + str(seed0) + "_n" + str(n) + ".json")
+    part.write_text(json.dumps(res), encoding="utf-8")
+    return res
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--card", default="t4", choices=["t4", "a100", "local"])
+    ap.add_argument("--seed0", type=int, default=600000)
+    ap.add_argument("--scenarios", type=int, default=1024)
+    ap.add_argument("--chunk", type=int, default=32)
+    ap.add_argument("--workers", type=int, default=2,
+                    help="scenario shards in parallel (each gets --threads threads)")
+    ap.add_argument("--dtype", default=None)
+    ap.add_argument("--jobs", default=None,
+                    help="comma list; default is the card's job set")
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--device", default=None)
+    ap.add_argument("--out", default=None)
+    args = ap.parse_args()
+
+    dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
+    default_jobs = {
+        "t4": "paperGPU_2well,paper_4well,paper_1well_m256,paper_1well_m64,big_capacity",
+        "a100": "paper_4well,paper_1well_m256,paper_1well_m64,paperGPU_2well,big_capacity",
+        "local": "paper_4well",
+    }[args.card]
+    jobs = [j.strip() for j in (args.jobs or default_jobs).split(",") if j.strip()]
+    out_dir = Path(args.out or (WORK / "out3d_colab" / ("certify_" + args.card)))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "run_config_certify.json").write_text(json.dumps(
+        {"card": args.card, "dtype": dtype, "seed0": args.seed0,
+         "scenarios": args.scenarios, "workers": args.workers,
+         "chunk": args.chunk, "jobs": jobs, "commit": COMMIT}, indent=1),
+        encoding="utf-8")
+
+    import torch
+    device = args.device or ("cuda" if torch.cuda.is_available() else "cpu")
+    gpu = torch.cuda.get_device_name(0) if device == "cuda" else device
+    print("[certify] card=" + args.card + " dtype=" + dtype +
+          " torch=" + torch.__version__ + " device=" + gpu, flush=True)
+
+    summary = {}
+    t_all = time.time()
+    for job in jobs:
+        per = max(1, args.scenarios // args.workers)
+        n_total = per * args.workers
+        print("[" + job + "] " + str(n_total) + " scenarios in " +
+              str(args.workers) + " shards of " + str(per) +
+              " from seed " + str(args.seed0), flush=True)
+        # Shards run one after another: a Colab kernel has no importable
+        # __main__, so a spawn-based pool dies with BrokenProcessPool.  The
+        # parallelism in this experiment is across the two cards (T4 + A100)
+        # and inside each solve, where flow_chunk batches whole scenarios.
+        parts = []
+        for i in range(args.workers):
+            parts.append(run_shard(job, args.seed0 + i * per, per, dtype,
+                                   args.chunk, out_dir, args.threads, device))
+        G = [g for p in parts for g in p["G"]]
+        n = len(G)
+        k = sum(1 for g in G if g <= 0.0)
+        merged = {"job": job, "dtype": dtype, "n_scen": n,
+                  "seed0": args.seed0,
+                  "s_per_scen": sum(p["n"] * p["s_per_scen"] for p in parts) / n,
+                  "mean_J": sum(p["mean_J"] * p["n"] for p in parts) / n,
+                  "mean_tau": sum(p["mean_tau"] * p["n"] for p in parts) / n,
+                  "max_mass_balance_error": max(p["max_mass_balance_error"] for p in parts),
+                  "sum_q": parts[0]["sum_q"],
+                  "active_wells": parts[0]["active_wells"],
+                  "grid": parts[0]["grid"], "n_kl": parts[0]["n_kl"]}
+        merged.update(_stats(k, n))
+        summary[job] = merged
+        print("[" + job + "] rel " + format(merged["reliability"], ".4f") +
+              " (" + str(k) + "/" + str(n) + ") Wilson [" +
+              format(merged["wilson95"][0], ".4f") + ", " +
+              format(merged["wilson95"][1], ".4f") + "] " +
+              ("EXCLUDES" if merged["wilson_excludes_094"] else "straddles") +
+              " 0.94  " + format(merged["s_per_scen"], ".3f") + " s/scen  " +
+              format(merged["mean_J"], ".0f") + " J", flush=True)
+        (out_dir / "results.json").write_text(json.dumps(
+            {"card": args.card, "dtype": dtype, "seed0": args.seed0,
+             "wall_s": time.time() - t_all, "results": summary}, indent=1),
+            encoding="utf-8")
+
+    print("\n[certify] done in " + format(time.time() - t_all, ".0f") +
+          "s; results -> " + str(out_dir / "results.json"), flush=True)
+    import zipfile
+    with zipfile.ZipFile(out_dir / "certify_results.zip", "w",
+                         compression=zipfile.ZIP_DEFLATED) as zf:
+        for p in sorted(out_dir.glob("*.json")):
+            zf.write(p, p.name)
+    print("zipped -> " + str(out_dir / "certify_results.zip"), flush=True)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+'''
+
+src = HEADER.replace("{commit}", COMMIT).replace("{spec}", spec_lit) + BODY
+out = ROOT / "SCRIPTS" / "certify_gpu.py"
+out.write_text(src, encoding="utf-8")
+ast.parse(src)
+print("wrote", out, len(src.splitlines()), "lines")

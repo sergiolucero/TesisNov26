@@ -32,3 +32,40 @@ big_capacity        64x128x16       200.00  a100    1024  0.2031   [0.1796, 0.22
 reliability >= 0.94 on held-out scenarios; EXCLUDES means the lower
 Wilson bound clears the gate, i.e. the policy is certified at this
 sample size rather than merely not yet refuted.
+
+
+SMALL-GRID POLICIES AT n = 2048  (CPU, 6 min total)
+================================================================================================
+These runs used 12, 24 and 48 test scenarios; a Wilson interval there is +/-8 to
++/-17 points, wider than the margin to the gate.
+
+preset              grid              policy            n used   reported  measured  Wilson 95%
+smoke               12x6x3            q* = 0                 12     1.0000    0.9995   [0.9972, 0.9999]
+full                24x12x6           4 wells, 50.00         48     0.9792    0.9487   [0.9383, 0.9575]
+quick (NumPy)       20x10x5           3 wells, 23.44         24     0.9583    0.9453   [0.9346, 0.9544]
+quick (torch)       20x10x5           1 well,  17.97         24     0.9583    0.9512   [0.9410, 0.9597]
+
+full and quick(NumPy) now STRADDLE 0.94.  The coarse grids are clustered at
+0.945-0.951: the marginal end of the ladder, not the safe end.
+smoke fails 1 of 2048 scenarios -- a q*=0 policy does violate the limit somewhere.
+size_mid (8000 cells, reported 0.875 on 48): no surviving policy file, so it
+cannot be re-scored.  Status: uncertified.
+
+WHICH BASIN DOES A LARGE SAMPLE PREFER?
+================================================================================================
+The per-scenario violations from the 2048-scenario re-scoring give the optimizer's
+own objective, f = mean J + rho_g*max(CVaR_alpha(G),0)^2 at rho_g=1e6, alpha=0.05:
+
+policy                sum q*   mean J    CVaR5(G)  reliability   f
+four wells             50.00   547 683     0.103      0.9727      5.58e5
+one well, M_train=64   24.96   455 415     0.214      0.9604      5.01e5
+one well, M_train=256  26.05   459 462     0.089      0.9731      4.67e5
+
+The four-well basin is DOMINATED: the M=256 one-well policy is 88 000 cheaper,
+has a smaller tail violation and the same reliability.  "The four-well basin is
+the robust one" was an artifact of one 128-scenario draw.
+
+Penalty scale: a tail violation of 0.21 costs 1e6*0.21^2 = 4.4e4 against a cost
+gap of 9.2e4 -- the reliability term is worth half the money it arbitrates.  The
+four-well basin would only win for rho_g >= 2.6e6.  Check the scale of a penalty
+against the differences it is meant to outweigh before calling it large.

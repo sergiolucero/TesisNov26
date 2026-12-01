@@ -107,17 +107,19 @@ head constraint as the 2D runs.
   candidate for a result. The last column is the test-set reliability, and the
   third entry is the failure Section~\ref{sec:3d-wall} is about.}
   \label{tab:3d-presets}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}lrrrrl@{}}
     \toprule
     preset & cells & $n_{KL}$ & scenarios (tr/te) & wells & test reliability \\
     \midrule
     smoke & $12\cdot6\cdot3=216$ & 164 & 6 / 12 & 4 & degenerate, $\mathbf{q}^*=\mathbf{0}$ \\
-    full & $24\cdot12\cdot6=1728$ & 819 & 24 / 48 & 6 & $0.979$ (4 active wells) \\
+    full & $24\cdot12\cdot6=1728$ & 819 & 24 / 48 & 6 & $0.979\to0.949$ (Sec.~\ref{sec:3d-small-cert}) \\
     paper & $32\cdot16\cdot8=4096$ & 1419 & 64 / 128 & 9 & $0.969$ (4 active wells) \\
     size\_mid & $40\cdot20\cdot10=8000$ & 2062 & 24 / 48 & 6 & $0.875$ --- \emph{fails} \\
     paperGPU & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.961$ (1 dominant well) \\
-    paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & --- run interrupted (Sec.~\ref{sec:3d-level3}) \\
-    paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070$ --- \emph{fails} (Sec.~\ref{sec:3d-big}) \\
+    paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
+    paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
     paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & degenerate, $\mathbf{q}^*=\mathbf{0}$ \\
     \bottomrule
   \end{tabular}
@@ -349,10 +351,12 @@ correctly and the chosen rate ($26$ against $25$\,m$^3$/d) calibrates to the
 constraint, so the chosen rate ($26$ against $25$\,m$^3$/d) calibrates to the
 constraint. The $128$-scenario score of $0.945$ against $0.914$ overstates what
 that bought: on $2048$ scenarios the two policies differ by $1.3$ points, with
-overlapping intervals (Table~\ref{tab:3d-certify}). The robust four-well design
-remains as reliable as the cheap one-well design; what the larger training sample
-buys is an honest tail estimate for the cheap design, not a difference in
-reliability that a $128$-scenario test can see.
+overlapping intervals (Table~\ref{tab:3d-certify}). More importantly, the larger
+sample does not make the cheap design a liability that the robust design avoids
+--- at $M_{\text{train}}=256$ the one well is cheaper \emph{and} has a smaller
+tail violation than the four-well policy, so the four-well basin is dominated
+outright (Section~\ref{sec:3d-basin}). The training sample sharpens the tail
+estimate; it does not settle which basin is right.
 
 The resolution question has a clean answer, because the same southern well is
 what the fine grid returns. At $64\times32\times16$ the NumPy re-score of the
@@ -613,11 +617,11 @@ ninety minutes, and it changes the conclusion from ``$35$\,m$^3$/d suffices'' to
 alternative --- reporting $0.961$ from the box that contains the face --- would
 have been a false positive with no defence. Both numbers were then re-measured on
 $2048$ scenarios (Section~\ref{sec:3d-certify}): the narrow-box figure holds at
-$0.9565$, and the wide-box figure is $0.196$ rather than $0.070$ --- sixteen
-times its distance from the gate is still a factor of five, which is what makes
-the negative result trustworthy.
+$0.9565$, and the wide-box figure is $0.196$ rather than $0.070$ --- so the
+policy is not ten times short of the gate but five times, which is still far
+enough below $0.94$ to make the negative result trustworthy.
 
-\subsection{How many test scenarios does the gate need?}
+\section{How many test scenarios does the gate need?}
 \label{sec:3d-certify}
 
 Every reliability quoted so far is a fraction of $128$ test scenarios, and at
@@ -681,7 +685,9 @@ four wells at $12.5$\,m$^3$/d each cost about $5.48\times10^{5}$, one well at
 $24.96$\,m$^3$/d costs about $4.55\times10^{5}$, and the cheap one is no less
 reliable than the expensive one. What separates them is not feasibility but the
 single-well failure mode: the cheap policy requires one well to stay operable for
-the whole remediation, while the four-well policy degrades gracefully. And the
+the whole remediation, while the four-well policy degrades gracefully. On the
+optimizer's own penalized objective, though, the cheap basin wins outright
+(Section~\ref{sec:3d-basin}). And the
 wide-box result is not a statement about a badly-optimized search but about the
 aquifer: $200$\,m$^3$/d, five and a half times the policy that works in the
 narrow box, achieves $0.20$ reliability against a $0.94$ requirement. Sampling
@@ -693,6 +699,116 @@ pass or fail it by luck; at $2048$ scenarios the bar is $\pm 1$ point and the
 verdict is stable. Certifying a policy therefore costs one more evaluation pass at
 the end of a run, not a longer search --- an hour on one GPU for an ensemble that
 makes the difference between a claim and a coin flip.
+
+
+\subsection{The small grids were measured, not certified}
+\label{sec:3d-small-cert}
+
+The same test applies to the coarse presets, and there it is cheaper: a
+$216$-cell run costs $0.01$\,s per scenario on one CPU core, a $1728$-cell run
+$0.13$\,s, so $2048$ scenarios of each is minutes of work, not GPU time.
+Table~\ref{tab:3d-small-cert} re-scores them.
+
+\begin{table}[t]
+  \centering
+  \caption{The coarse-grid policies on $2048$ fresh scenarios, against the test
+    set each run actually used. ``Straddles'' means the Wilson interval contains
+    the $0.94$ gate: at these sample sizes the verdict is a coin flip.}
+  \label{tab:3d-small-cert}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrrl@{}}
+    \toprule
+    preset & policy & $n_{\text{test}}$ & reported & measured & Wilson $95\%$ \\
+    \midrule
+    \texttt{smoke} & $\mathbf{q}^\ast=\mathbf{0}$ & $12$ & $1.000$ & $0.9995$ & $[0.9972,\,0.9999]$ \\
+    \texttt{full} & 4 wells, $50$\,m$^3$/d & $48$ & $0.979$ & $0.9487$ & $[0.9383,\,0.9575]$ \\
+    \texttt{quick} (NumPy) & 3 wells, $23.4$ & $24$ & $0.958$ & $0.9453$ & $[0.9346,\,0.9544]$ \\
+    \texttt{quick} (torch) & 1 well, $18.0$ & $24$ & $0.958$ & $0.9512$ & $[0.9410,\,0.9597]$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Three of the four reported figures were optimistic, and the worst offender is the
+\texttt{full} preset: $0.979$ on $48$ scenarios is $0.949$ on $2048$, three
+points of overstatement from a sample whose interval was $\pm 4$ points wide. Its
+interval now straddles the gate, as does the NumPy \texttt{quick} policy's; only
+the torch \texttt{quick} policy clears it, and by seven thousandths. The coarse
+grids are therefore not the reliable end of the ladder --- they are the
+\emph{marginal} end of it, clustered at $0.945$--$0.951$, and a $48$-scenario test
+could not see that. Only the paper preset's four-well policy clears the gate
+comfortably ($0.9727$), and it is the fine grid, not the coarse one.
+
+The degenerate smoke policy is instructive in its own right. It pumps nothing and
+its unpumped plume is supposed to comply everywhere; on $2048$ fresh scenarios it
+fails exactly one. A $12$-scenario test reported $1.000$ and a gate passed ---
+correctly, on the evidence, but the policy does violate the limit somewhere, at a
+rate of $1/2048$. That is what a certified reliability of $0.9995$ means, and it
+is why the degenerate presets are recorded as degenerate rather than as results.
+
+One failure in this chapter cannot be put through this test. The
+$8000$-cell \texttt{size\_mid} run reported $0.875$ on $48$ test scenarios, and
+\texttt{out3d\_colab/} holds no surviving artifacts for it, so there is no policy
+file to re-score; its nested-ladder evidence ($1/16$, $1/24$, $3/40$, $4/64$,
+$7/100$, $9/128$, all below the gate) is what remains. Given that three of the
+four coarse-grid figures above moved by two to three points when measured
+properly, that failure should be read as \emph{uncertified} rather than as
+established, and re-running the preset is the only way to settle it.
+
+\subsection{Which basin does a large test sample prefer?}
+\label{sec:3d-basin}
+
+Every reliability above is a property of a fixed policy. The search, though,
+minimizes something else --- the penalized sample average
+$f=\bar J+\rho_g\max(\mathrm{CVaR}_{\alpha}(G),0)^2$ --- and the question the
+previous subsection raises is whether the \emph{basin} it chose survives an honest
+estimate of that same objective. It can be answered from the same $2048$
+re-scorings, because the per-scenario violations are stored: recompute $f$ at
+$\rho_g=10^6$ and $\alpha=0.05$ on the large sample and the comparison is the one
+an infinitely-sampled search would make.
+
+\begin{table}[t]
+  \centering
+  \caption{The two paper-grid basins on $2048$ held-out scenarios, scored with the
+    optimizer's own penalized objective. Negative $\Delta$ favours the one-well
+    basin.}
+  \label{tab:3d-basin}
+  \begin{tabular}{@{}lrrrrr@{}}
+    \toprule
+    policy & $\sum_i q^*_i$ & mean $J$ & $\mathrm{CVaR}_{5\%}(G)$ & reliability & $f$ \\
+    \midrule
+    four wells & $50.00$ & $547\,683$ & $0.103$ & $0.9727$ & $5.58\times10^{5}$ \\
+    one well, $M_{\text{train}}=64$ & $24.96$ & $455\,415$ & $0.214$ & $0.9604$ & $5.01\times10^{5}$ \\
+    one well, $M_{\text{train}}=256$ & $26.05$ & $459\,462$ & $0.089$ & $0.9731$ & $4.67\times10^{5}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The answer is unambiguous and it is the opposite of what this chapter claimed.
+On a large sample the four-well basin is \emph{dominated}: the
+$M_{\text{train}}=256$ one-well policy is $88\,000$ cheaper, has a \emph{smaller}
+tail violation ($0.089$ against $0.103$) and a reliability that is the same to
+four decimal places ($0.9731$ against $0.9727$). There is no sense in which the
+four-well design is the robust choice; it is the expensive one. The earlier
+reading --- that the cheap basin is cheap only on its own sample, that
+$M_{\text{train}}$ makes it honest rather than robust --- was an interpretation
+of a single $128$-scenario draw, and the draw was unlucky.
+
+What actually protects the search from a bad basin is not the sample size but the
+\emph{relative scale of the penalty}. At these constants a tail violation of
+$0.21$ costs $\rho_g\cdot0.21^2=4.4\times10^{4}$, while the cost gap between the
+basins is $9.2\times10^{4}$: the reliability term is worth half the money it is
+supposed to arbitrate. The four-well basin would only be preferred for
+$\rho_g\gtrsim2.6\times10^{6}$, $2.6\times$ the value used in every run in this
+chapter. That also explains the earlier observation in
+Section~\ref{sec:3d-wall} that the chance constraint is effectively non-binding
+at $\alpha M=3.2$: with $\rho_g=10^{6}$ and violations of order $0.1$--$0.5$ the
+penalty is $10^{4}$, an order of magnitude below the differences it competes
+with. A penalty that cannot reorder designs is not a constraint; a hard chance
+constraint, or a calibrated $\rho_g$, would be. This is the cheapest of the
+lessons here and the one that generalizes furthest: the weights chosen to make a
+penalty ``large'' must be checked against the cost differences they are meant to
+outweigh, and that check costs one line of arithmetic.
 
 
 \section{What the plume movie shows}

@@ -674,3 +674,38 @@ dies on the VM with BrokenProcessPool because a Colab kernel executes the script
 without an importable __main__ -- shard across jobs or cards instead; (3) a
 Windows --out path containing backslashes becomes a single directory name on the
 VM; (4) in a .bat, %TIME% inside a for-loop body is expanded once at parse time.
+
+COARSE PRESETS RE-SCORED, AND WHAT THE PENALTY IS ACTUALLY WORTH
+===============================================================
+The small 3D grids were never certified either: 12, 24 and 48 test scenarios give
+Wilson intervals of +/-8 to +/-17 points.  Re-scoring at n=2048 on CPU (0.01-0.13
+s/scenario, 6 minutes total for four policies):
+
+  smoke   (12x6x3)  reported 1.0000   measured 0.9995 [0.9972, 0.9999]
+  full    (24x12x6) reported 0.9792   measured 0.9487 [0.9383, 0.9575]  straddles
+  quick N (20x10x5) reported 0.9583   measured 0.9453 [0.9346, 0.9544]  straddles
+  quick T (20x10x5) reported 0.9583   measured 0.9512 [0.9410, 0.9597]
+
+So the coarse grids sit at 0.945-0.951: the marginal end of the ladder, not the
+safe end.  The degenerate smoke policy (q*=0) fails exactly 1 of 2048 scenarios.
+size_mid (reported 0.875 on 48) has no surviving policy artifacts, so it cannot be
+re-scored and stays UNCERTIFIED.
+
+The same re-scoring answers a larger question -- which basin a large-sample search
+would choose.  Scoring each policy with the optimizer's own objective
+f = mean J + rho_g*max(CVaR_0.05(G),0)^2 at rho_g = 1e6 on the 2048 held-out
+scenarios:
+
+  four wells            50.00   J 547 683   CVaR 0.103   rel 0.9727   f 5.58e5
+  one well, M_train=64  24.96   J 455 415   CVaR 0.214   rel 0.9604   f 5.01e5
+  one well, M_train=256 26.05   J 459 462   CVaR 0.089   rel 0.9731   f 4.67e5
+
+The four-well basin is dominated at large n: the M=256 one-well policy is 88k
+cheaper, has a *smaller* tail violation and the same reliability to four places.
+The published reading ("the cheap basin is cheap only on its own sample, larger M
+makes it honest not robust") was an interpretation of one unlucky 128-draw.
+
+Why the constraint never reorders anything: at rho_g=1e6 a tail violation of 0.21
+costs 4.4e4 while the cost gap between basins is 9.2e4, so the reliability term is
+worth about half the money it is supposed to arbitrate.  The four-well basin needs
+rho_g >= 2.6e6 to win.  Arithmetic worth doing once, before calling a penalty large.

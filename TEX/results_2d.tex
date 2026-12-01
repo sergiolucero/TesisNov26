@@ -119,9 +119,11 @@ sample and fails here; the two policies that pump six or nine wells are safe
 beyond question and much more expensive.  The tail column carries its standard
 error because it cannot be read to better than that.}
 \label{tab:policy-ladder}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
 \begin{tabular}{lccccc}
 \toprule
-policy & $\mathbf{q}^\star$ wells & $J$ & $\mathrm{CVaR}_{5\%}(G)\pm$s.e. & reliability [95\% CI] & gate \\
+policy & wells & $J$ & $\mathrm{CVaR}_{5\%}(G)\pm$s.e. & reliability [95\% CI] & gate \\
 \midrule
 $M_{\text{train}}=16$            & $4$ & $\num{423041}$ & $+1.865\pm0.41$ & $0.912\ [0.881,0.936]$ & fail \\
 accepted (float32)               & $2$ & $\num{428509}$ & $+0.616\pm0.47$ & $0.978\ [0.958,0.988]$ & pass \\

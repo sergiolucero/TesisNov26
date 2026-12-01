@@ -56,6 +56,14 @@ JOBS = [
     ("paper_1well_m256", "run_paper_m256",          2048, 4),
     ("paper_1well_m64",  "run_paper_torch",         2048, 4),
     ("big_capacity",     "run_paperGPU_big_a100f64", 256, 4),
+    # small grids: these runs quoted reliabilities from 12, 24 and 48 test
+    # scenarios, where the Wilson interval is +/-8 to +/-17 points -- wider than
+    # the margin to the gate.  The grids are cheap (0.02-0.13 s/scenario on one
+    # CPU core), so certifying them at n=2048 costs seconds, not minutes.
+    ("smoke_12x6x3",     "run_smoke",               2048, 4),
+    ("quick_4well",      "run_quick_numpy",         2048, 4),
+    ("quick_1well",      "run_quick_torch",         2048, 4),
+    ("full_4well",       "run_full",                2048, 4),
 ]
 
 SEED0 = 600000  # disjoint from training seeds (1000...) and test seeds (500000...)
@@ -97,6 +105,16 @@ def merge(job: str, shard_files: list[Path]) -> dict:
         J.append((d["policy"]["mean_J"], d["policy"]["n_scen"]))
     n = len(G)
     k = int(sum(1 for g in G if g <= 0.0))
+    # the optimizer's tail statistics, at the same alpha the runs used: the
+    # penalized objective is f = mean_J + rho_g * max(CVaR_alpha(G), 0)^2, and
+    # comparing it across policies at large n says which basin a large-sample
+    # search would prefer -- which is a different question from reliability.
+    alpha = 0.05
+    rho_g = 1.0e6
+    Gs = sorted(G)
+    kt = max(1, int(round(alpha * n)))
+    cvar_G = sum(Gs[-kt:]) / kt
+    mean_G = sum(G) / n
     rel = k / n
     lo_w, hi_w = cp.wilson(k, n)
     lo_j, hi_j = cp.jeffreys(k, n)
@@ -112,6 +130,10 @@ def merge(job: str, shard_files: list[Path]) -> dict:
         "wilson_excludes_094": bool(lo_w >= 0.94),
         "point_clears_094": bool(rel >= 0.94),
         "mean_J": sum(m * c for m, c in J) / sum(c for _, c in J),
+        "mean_G": mean_G,
+        "cvar_G": cvar_G,
+        "pen_f": sum(m * c for m, c in J) / sum(c for _, c in J)
+                 + rho_g * max(cvar_G, 0.0) ** 2,
         "active_wells": meta["policy"]["active_wells"],
         "sum_q": meta["policy"]["sum_q"],
         "n_failed_scen": n - k,

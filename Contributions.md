@@ -256,7 +256,29 @@ at the objective and decisive at a marginal reliability gate.
   published claims: the "fragile" one-well policy is 0.960 not 0.914, the wide-box
   capacity policy is 0.196 not 0.070, and the M=256 "lift" compares two overlapping
   intervals. Only the four-well 0.969 held (0.973). Certification is an evaluation
-  pass, not a longer search: an hour of GPU per claim.
+  pass, not a longer search: an hour of GPU per claim. The same test on the coarse
+  3D presets (12, 24 and 48 test scenarios, 6 minutes of CPU) moved `full` from
+  0.979 to 0.949 and `quick` from 0.958 to 0.945 — both now straddling the gate.
+  The coarse grids are the *marginal* end of the ladder, not the safe end.
+
+- **"Robust" is a claim about the objective, and it must be scored on the
+  objective.** The four-well basin was called robust because a 128-scenario test
+  made the one-well basin look fragile. Recompute the optimizer's own penalized
+  objective f = mean J + rho_g*max(CVaR,0)^2 on 2048 held-out scenarios and the
+  four-well policy is *dominated*: the M=256 one-well policy is 88k cheaper, has a
+  smaller tail violation (CVaR 0.089 vs 0.103) and the same reliability to four
+  places (0.9731 vs 0.9727). The inter-basin preference was never about sample
+  size; it is set by the relative scale of the penalty. At rho_g = 1e6 a tail
+  violation of 0.21 costs 4.4e4 against a 9.2e4 cost gap, so the reliability term
+  is worth half the money it is meant to arbitrate, and the four-well basin would
+  only win for rho_g >~ 2.6e6. One line of arithmetic checks whether a penalty can
+  reorder anything; that line was never run.
+
+- **An artifact that cannot be re-scored is uncertified, not established.** The
+  8000-cell `size_mid` failure (0.875 on 48 test scenarios) has no surviving
+  policy file, so it cannot go through the 2048-scenario test that moved three of
+  the four coarse-grid figures. Its nested-ladder evidence stands, but the claim
+  it supports is weaker than the one it was written as.
 
 - **Two dtypes, one answer.** The same policies scored on float32 (T4) and float64
   (A100) agree within sampling noise on all five, with relative differences in mean

@@ -1,0 +1,124 @@
+PYOMO AS THE OPTIMIZER INSTEAD OF THE COMPASS SEARCH
+====================================================
+(2026-12-01)  SCRIPTS/pyomo_opt.py, tests/test_pyomo_opt.py
+
+THE QUESTION
+------------
+The pattern search spends one full SAA evaluation per candidate: 200-400
+evaluations on the paper grid, 400-800 on paperGPU, at 6.5-20 s each.  Could a
+Pyomo model -- solved to proven optimality by HiGHS in milliseconds -- get the
+same design for far fewer simulator calls?
+
+WHAT WAS BUILT
+--------------
+pyomo is pure Python and installs on 3.14 (`python -m pip install pyomo`), and
+`pip install highspy` gives HiGHS, which Pyomo drives through
+`pyomo.contrib.appsi.solvers.Highs`.  No other solver had to be found.
+
+The simulator is a black box, so the Pyomo model cannot contain the transport
+equations.  It contains a *measured linear response* instead:
+
+  * n_wells + 1 evaluations of the SAA problem produce, by finite differences
+    (step h = 12.5 m3/d), the sensitivity of the compliance trace
+    dC_comp(t,m)/dq_i and of the residual mass to every well rate;
+  * the design problem then becomes a linear program, written in
+    pyomo.environ:
+
+        min  sum_m [ c_e T sum_i q_i + c_w dt sum_{t,i} C_well[m,t,i] q_i
+                     + J_res_m ] / M  + penalty * slack
+        s.t. z_m  >= C_0[m,t] + sum_i s[m,t,i](q_i - q0_i) - c_reg   (window)
+             eta + (1/(alpha M)) sum_m u_m <= slack - margin
+             u_m >= z_m - eta,  u_m >= 0,  slack >= 0
+             sum_i q_i <= Q_max, 0 <= q_i <= q_max, |q_i - q0_i| <= tr
+
+    The CVaR term is the Rockafellar-Uryasev expression in its own slack
+    variable, so an over-constrained surrogate returns a least-violation point
+    instead of "infeasible".
+  * because the surrogate is only locally valid, the solve is repeated: solve,
+    evaluate the *true* model at the LP point, re-linearise there if the step was
+    accepted, shrink the trust radius if it was not.  Slopes are refreshed at
+    every accepted point (n+1 evaluations -- the real currency), the intercept is
+    updated for free from the evaluation that accepted the step, and the
+    treatment coefficient is corrected by the measured ratio (the LP prices mass
+    removal with well concentrations frozen at the centre, which under-prices
+    high rates by 1.04-1.35x).
+  * `--polish` bisects a scale factor on the LP answer against the true model,
+    because the LP systematically asks for more pumping than compliance needs.
+  * `--mip` adds opening binaries (`q_i <= q_max y_i`) and `--fixed-cost` prices
+    them, i.e. the LP can decide *how many wells to install*.  The compass search
+    has no way to express that decision.
+
+MEASURED (quick preset: 20x10x5 = 1000 cells, n_kl=557, 6 wells, M_train=40,
+M_test=128, alpha=0.05, same archive and same penalized objective for both)
+
+  method                sim evals   wall    penalized f   test mean_J   test rel
+  compass (17 evals)         17      27s      427 177       419 770      0.9844
+  compass (200 evals)       200     300s      420 715       420 480      0.9844
+  pyomo LP + polish          24     324s*     435 057       430 723      0.9844
+  no pumping                  0        -            -       365 138      0.6406
+  (*inflated by contention with a parallel run; 19 s of it was the simulator)
+
+  Same test reliability, 3.4% worse cost, 8x fewer evaluations.  On this cheap
+  grid the compass also wins on wall clock, because 24 evaluations of a 0.8 s
+  problem are not worth optimizing.
+
+MEASURED (paper preset: 32x16x8 = 4096 cells, n_kl=1419, 9 wells, M=40/128)
+
+  compass (23 evals)     f = 547 578     train rel 0.950
+  compass (200 evals)    f = 539 311     train rel 0.950, 1403 s
+  pyomo LP (35 evals)    f = 749 706     train rel 0.800, test rel 0.8125  FAILS
+
+WHY IT FAILS AT PAPER SCALE (this is the honest finding)
+--------------------------------------------------------
+The first trust-region step (tr = 5 m3/d, eight wells at 5 m3/d) was predicted
+compliant with slack 0 and was, in truth, violating in 95% of the training
+scenarios with CVaR +5.57 mg/L.  So the compliance response is not merely
+nonlinear, it is *non-separable and non-monotone in the pumping pattern*:
+
+  * 4 wells at 12.5 m3/d (50 total) passes -- the compass's answer;
+  * 8 wells at 5 m3/d (37 total) fails almost everywhere.
+
+Pumping a little at every well is worse than pumping a lot at a few.  A linear
+model measured by perturbing one well at a time cannot see that, because the
+cross terms carry most of the information.  The failure is compounded by the
+tail: at M_train=40 with alpha=0.05 the empirical CVaR is the maximum over two
+scenarios, so the constraint is entirely about the two worst log-conductivity
+realizations -- exactly where a surrogate is least reliable.
+
+WHAT THIS MEANS, AND WHAT TO DO INSTEAD
+---------------------------------------
+1. Pyomo is not the bottleneck: the LP is written in ~80 lines, solves in
+   milliseconds, and is provably optimal *for its model*.  The cost of the method
+   is n_wells + 1 evaluations per accepted step, and that is what kills it as
+   n_wells grows (10 evaluations per step on the paper grid for a 9-well layout).
+2. Where it works (quick grid, 6 wells, monotone regime) it delivers a design at
+   0.984 test reliability for 24 evaluations instead of 200, 3.4% more expensive.
+   That is a reasonable *screening* tool when an evaluation costs 20 s.
+3. Keep the compass as the production optimizer for the black-box SAA problem.
+   A Pyomo model would only be the right tool if the physics were *in* it --
+   implicit transport plus the chained adjoint (stoch/adjoint.py, verified to
+   1e-6 in J and 1e-4 in G) instead of measured sensitivities.  That is a real
+   NLP with IPOPT, not an LP over finite differences, and it is the honest next
+   step if this line is pursued.
+4. A practical hybrid worth trying before that: use the LP only to *choose the
+   wells* (the MIP with --fixed-cost), then let the compass optimise the rates of
+   the chosen subset.
+
+FOOTGUNS
+--------
+* CostConfig3D has no `dt`: T = dt * nsteps has to come from the config dict.
+* With alpha*M <= 1 the LP's CVaR collapses to max_m z_m, the same
+  single-scenario degeneracy that defeats the PHA decomposition; alpha*M >= 2 is
+  needed for the tail to be an average (M=40 at alpha=0.05 gives exactly 2).
+* Appsi `Highs()` reports TerminationCondition.optimal even when it used the
+  elastic slack, so read `pred_slack`, not just the status.
+* The trust radius must start small (5 m3/d).  With tr=25 the very first LP
+  extrapolates the compliance response across a factor of five in rate and the
+  answer is worthless (CVaR +5.07 where the LP predicted compliance).
+* Importing pyomo breaks `unittest.assertWarns` process-wide: the stub that
+  stands in for the missing `pyutilib` raises DeferredImportError for *any*
+  unknown attribute, and assertWarns does getattr(mod, "__warningregistry__")
+  over every entry in sys.modules.  pyomo_opt applies the same escape hatch
+  pyomo uses for Sphinx/dill (extend
+  ModuleUnavailable._getattr_raises_attributeerror, make DeferredImportModule
+  dunder-safe); without it 2 unrelated test_optimize tests fail.

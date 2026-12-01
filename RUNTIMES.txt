@@ -744,3 +744,28 @@ FOOTGUNS LEARNED RUNNING THIS
   content/tesis_repo/<outdir>/ (the job's cwd is the clone).
 * A stale kept session blocks new T4 allocation ('Allocation refused
   (precondition failed)'); free it with `colab stop` and the next attempt succeeds.
+
+A PYOMO (LP) OPTIMIZER INSTEAD OF THE COMPASS SEARCH
+====================================================
+SCRIPTS/pyomo_opt.py solves the design as a linear program in Pyomo/HiGHS over a
+*measured linear response* of the compliance trace to each well rate, then
+corrects with a trust region (slopes refreshed, n+1 evaluations per accepted
+step).  pyomo installs on 3.14 and highspy gives HiGHS, so no solver hunt.
+
+quick preset (1000 cells, 6 wells, M=40/128):
+  compass 17 evals  f 427 177      compass 200 evals  f 420 715
+  pyomo   24 evals  f 435 057      no pumping         mean_J 365 138, rel 0.641
+  -> same test reliability 0.9844 for 8x fewer evaluations, 3.4% more expensive.
+
+paper preset (4096 cells, 9 wells, M=40/128):
+  compass 23 evals f 547 578, 200 evals f 539 311 (rel 0.950)
+  pyomo   35 evals f 749 706 (train rel 0.800)  -> FAILS
+
+Why: the compliance response is non-separable and non-monotone in the pumping
+pattern.  Four wells at 12.5 m3/d pass; eight wells at 5 m3/d (37 total) violate
+in 95% of scenarios, while the LP predicted slack 0 for that step (CVaR +5.57
+true).  One-well-at-a-time finite differences cannot see cross terms, and at
+alpha*M=2 the CVaR is a two-scenario maximum, the worst case for a surrogate.
+Verdict: keep the compass; use the LP as a screening tool at small n_wells, or
+as a MIP that chooses *which* wells to install (--mip --fixed-cost), a decision
+the compass cannot express.  Full note: DOCS/pyomo_opt.txt.

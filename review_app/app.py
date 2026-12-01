@@ -63,27 +63,6 @@ RUNS = [
         "out": ROOT / "out3d_colab" / "run_paperGPU_big_a100f64",
         "config_note": "64x128x16, ly=400 m; --config colab_a100.json",
     },
-    {
-        "name": "A100 f64 \u00b7 level3",
-        "log": ROOT / "out3d_colab" / "a100_f64.driver.log",
-        "statefile": _DEFAULT_STATE,
-        "out": ROOT / "out3d_colab" / "run_paperGPU_level3_A100f64",
-        "config_note": "default sessions.json",
-    },
-    {
-        "name": "T4 f32 \u00b7 level3 (relaunch)",
-        "log": ROOT / "out3d_colab" / "t4_f32_relaunch.driver.log",
-        "statefile": ROOT / "out3d_colab" / "colab_t4.json",
-        "out": ROOT / "out3d_colab" / "run_paperGPU_level3",
-        "config_note": "--config out3d_colab/colab_t4.json",
-    },
-    {
-        "name": "T4 f32 \u00b7 level3 (first attempt, dead)",
-        "log": ROOT / "out3d_colab" / "run_paperGPU_level3" / "colab_run.log",
-        "statefile": None,
-        "out": ROOT / "out3d_colab" / "run_paperGPU_level3",
-        "config_note": "driver died 10:15, VM reclaimed \u2014 superseded",
-    },
 ]
 
 STALE_AFTER_S = 15 * 60   # a log not touched for 15 min is flagged stale
@@ -434,7 +413,7 @@ HTML = """<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta http-equiv="refresh" content="10">
-<title>level3 runs \u00b7 review</title>
+<title>simulation runs \u00b7 review</title>
 <style>
   :root { color-scheme: dark; }
   body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:#101418;
@@ -463,7 +442,7 @@ HTML = """<!doctype html>
 </style>
 </head>
 <body>
-<h1>level3 runs \u00b7 review</h1>
+<h1>simulation runs \u00b7 review</h1>
 <div class="sub">auto-refresh every 10 s \u00b7 {{ s.now }} \u00b7
   <a href="/slices1d" style="color:#58a6ff">1D slices</a> \u00b7
   session state read from JSON files (no CLI calls)</div>

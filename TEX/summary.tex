@@ -1,0 +1,144 @@
+% Short summary of the simulation record.
+%
+% Standalone: compiles on its own (`pdflatex summary.tex`), and is deliberately
+% NOT part of the assembled thesis (build_tex.py's DEFAULT_CHAPTERS does not list
+% it).  It exists so that the question "which of these runs actually says
+% something?" has one answer in one page, drawn from the metrics.json of each
+% run rather than from memory.
+%
+% Numbers are quoted from out3d_colab/<run>/metrics.json.  The level-3 runs are
+% excluded: they converged to the degenerate no-pumping corner q* = 0 and are
+% archived under out3d_colab/void_degenerate/ for the record of the mistake.
+
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+
+\newcommand{\mth}{\ensuremath{\,\mathrm{m}^3/\mathrm{d}}}
+
+\title{What the simulations establish}
+\author{Remediation study --- run record}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent
+A run is called \emph{vacuous} here if its optimum is the do-nothing policy
+$\mathbf{q}^\ast = \mathbf{0}$. Such a run satisfies the reliability gate for the
+wrong reason: if nothing is pumped, nothing can violate the compliance
+constraint, and the gate reports success without testing the design. The
+reliability gate is $\text{test reliability} \ge 1-\alpha-1\% = 0.94$ with
+$\alpha = 0.05$.
+
+\section*{Runs with a non-vacuous, gate-passing policy}
+
+Six designs pump water and clear the gate on the point estimate. They agree on
+the qualitative answer: the robust policy is a \emph{spread} of wells at modest
+rates, not a single well pushed hard.
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{llcccc}
+\toprule
+run & grid & $M_{\text{train}}/M_{\text{test}}$ & $\sum q^\ast$ [\mth] & wells & test rel. \\
+\midrule
+\texttt{run\_full} (numpy, = torch)        & $24\times12\times6$  & 24/48   & 50.00 & 4 & 0.979 \\
+\texttt{run\_quick\_numpy}                 & $20\times10\times5$  & 12/24   & 23.44 & 3 & 0.958 \\
+\texttt{run\_quick\_torch}                 & $20\times10\times5$  & 12/24   & 17.97 & 1 & 0.958 \\
+\texttt{run\_paper\_local} (numpy)         & $32\times16\times8$  & 64/128  & 50.00 & 4 & 0.969 \\
+\texttt{run\_paper\_m256} (torch)          & $32\times16\times8$  & 256/128 & 26.05 & 1 & 0.945 \\
+\texttt{run\_paperGPU} (T4, float32)       & $64\times32\times16$ & 64/128  & 35.16 & 2 & 0.961 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The same preset lands in two different basins: \texttt{run\_paper\_local}
+(numpy) finds four wells at $12.5\mth$ each, while \texttt{run\_paper\_torch}
+finds a single well at $24.96\mth$ and scores $0.914$, just under the gate.
+Quadrupling $M_{\text{train}}$ to 256 lifts that one-well policy to $0.945$,
+i.e.\ it clears the gate but does not move to the four-well basin. The search,
+not the physics, decides which of the two answers a run returns.
+
+\section*{Runs that pump and still fail}
+
+These are the informative failures, and they are the reason the study has a
+conclusion rather than a number.
+
+\begin{table}[h]
+\centering
+\footnotesize
+\begin{tabular}{llcccl}
+\toprule
+run & grid & $\sum q^\ast$ [\mth] & wells & test rel. & reading \\
+\midrule
+\texttt{run\_paper\_torch}          & $32\times16\times8$  & 24.96          & 1 & 0.914 & fragile one-well \\
+\texttt{run\_paperGPU\_big} (A100)  & $64\times128\times16$ & 200.0 (cap.)  & 9 & 0.102 & capacity, no compliance \\
+\texttt{run\_paperGPU\_big} (T4)    & $64\times128\times16$ & 200.0 (cap.)  & 9 & 0.070 & same, within sampling noise \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent
+The wide box is the important negative result. The $64\times32\times16$ optimum
+put $34.57$ of its $35.16\mth$ into one well sitting $1.56$\,m from the
+$y=0$ no-flow face. Quadrupling the transverse extent removes that face from
+reach, and the best policy found spends the entire $200\mth$ capacity on nine
+active wells and still violates compliance in $90$--$93\%$ of realisations.
+A cheap optimum can be a boundary artifact; widening the domain is what shows it.
+
+\section*{What is excluded, and why}
+
+The level-3 runs ($128\times64\times32$, T4 float32 and A100 float64, $41$ and
+$57$ evaluations) are removed from this summary and archived under
+\texttt{out3d\_colab/void\_degenerate/}. Both converged to
+$\mathbf{q}^\ast=\mathbf{0}$: they were launched with \texttt{n\_starts}=1 from
+$\mathbf{q}_0=\mathbf{0}$, so the compass search began at the origin, priced a
+few small-rate candidates whose pumping cost exceeded their benefit, and
+contracted. The resulting reliability of $1.000$ is the vacuous kind described
+above. The level-2 run is excluded as well: it died with
+\texttt{Connection was lost} after calibration and produced no result.
+
+\section*{The caveat that limits every row above}
+
+The gate is applied to a point estimate, and at $M_{\text{test}}=128$ the
+sampling error is wider than the margin the gate is checking. Wilson $95\%$
+intervals:
+
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+run & hits / $M_{\text{test}}$ & estimate & Wilson interval \\
+\midrule
+\texttt{run\_paperGPU}      & 123/128 & 0.961 & $[0.912,\,0.983]$ \\
+\texttt{run\_paper\_local}  & 124/128 & 0.969 & $[0.922,\,0.988]$ \\
+\texttt{run\_paper\_m256}   & 121/128 & 0.945 & $[0.891,\,0.973]$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+No interval excludes $0.94$. The defensible statement is therefore
+\emph{no run is shown to be unreliable at $128$ test scenarios}, not
+\emph{these policies are certified at $94\%$}. Raising $M_{\text{test}}$, not
+adding starts, is what would turn the second claim into a supported one --- and
+\texttt{run\_paper\_m256} shows the margin is a single realisation wide.
+
+\section*{Where the evidence is}
+
+Every number above is read from \texttt{out3d\_colab/<run>/metrics.json}, with
+the corresponding \texttt{policy.json}, \texttt{run\_config.json} and figures
+collected from the VM at the end of each run. The dashboard at
+\url{http://127.0.0.1:5000} serves the same files. The degenerate runs are kept,
+not deleted, under \texttt{out3d\_colab/void\_degenerate/}: an experiment that
+fails because of its design is worth more as a recorded mistake than as an
+absence.
+
+\end{document}

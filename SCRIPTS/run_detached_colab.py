@@ -117,6 +117,11 @@ def main() -> int:
     ap.add_argument("--limit", type=int, default=1_500_000,
                     help="bytes of log to fetch per poll")
     ap.add_argument("--max-wait", type=float, default=3 * 3600.0)
+    ap.add_argument("--attempts", type=int, default=12,
+                    help="provisioning attempts (503s and capacity refusals are "
+                         "transient on this account)")
+    ap.add_argument("--pause", type=float, default=150.0,
+                    help="seconds between provisioning attempts")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--script-args", default="",
                     help="extra args for full3D_colab_run.py, e.g. '--zip'")
@@ -173,13 +178,22 @@ def main() -> int:
     start_py.write_text(START_CELL.format(url=REPO, commit=commit, outdir=outdir,
                                           args=" ".join(script_args)),
                         encoding="utf-8")
-    print("[detached] creating session and launching ...", flush=True)
-    rc = subprocess.run([COLAB] + base + ["run", "--gpu", args.gpu, "--timeout", "0",
-                                          "--keep", str(start_py)],
-                        cwd=ROOT, timeout=1800)
-    if rc.returncode != 0:
-        print(f"[detached] launch failed rc={rc.returncode}", flush=True)
-        return rc.returncode
+    launch_cmd = [COLAB] + base + ["run", "--gpu", args.gpu, "--timeout", "0",
+                                    "--keep", str(start_py)]
+    rc = 1
+    for attempt in range(1, args.attempts + 1):
+        print(f"[detached] provisioning attempt {attempt}/{args.attempts} ...",
+              flush=True)
+        rc = subprocess.run(launch_cmd, cwd=ROOT, timeout=1800).returncode
+        if rc == 0:
+            break
+        if attempt < args.attempts:
+            print(f"[detached] attempt {attempt} failed rc={rc}; "
+                  f"retrying in {args.pause:.0f}s", flush=True)
+            time.sleep(args.pause)
+    if rc != 0:
+        print(f"[detached] launch gave up after {args.attempts} attempts", flush=True)
+        return rc
 
     # 2. poll the remote log
     poll_py = tmproot / "poll_cell.py"

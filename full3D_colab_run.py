@@ -3429,6 +3429,13 @@ def main() -> None:
                          "0 = the standard source-in-horizon problem")
     ap.add_argument("--seed", type=int, default=None,
                     help="override the preset's optimizer/well-layout seed")
+    ap.add_argument("--batch-chunk", type=int, default=None,
+                    help="candidates per batched pattern-search sweep; the sweep "
+                         "holds batch_chunk*n_candidates scenarios on the "
+                         "device, so a large --m-train on a 16 GB card needs "
+                         "this (--m-train 1024 on a T4 -> --batch-chunk 6)")
+    ap.add_argument("--flow-chunk", type=int, default=None,
+                    help="scenarios per flow-solve batch (memory knob)")
     ap.add_argument("--out", default=None, help="output directory")
     ap.add_argument("--no-plots", dest="plots", action="store_false",
                     help="skip matplotlib figures")
@@ -3467,6 +3474,10 @@ def main() -> None:
         overrides["history_years"] = args.history_years
     if args.seed is not None:
         overrides["seed"] = args.seed
+    if args.batch_chunk is not None:
+        overrides["batch_chunk"] = args.batch_chunk
+    if args.flow_chunk is not None:
+        overrides["flow_chunk"] = args.flow_chunk
     if args.slices1d:
         overrides["slices1d"] = True
     if args.slices_only:

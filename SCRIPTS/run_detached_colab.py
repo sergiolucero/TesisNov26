@@ -123,7 +123,9 @@ def main() -> int:
     # convenience passthroughs, appended to the script args
     for name, dst in (("--preset", "--preset"), ("--m-train", "--m-train"),
                       ("--n-starts", "--n-starts"), ("--max-evals", "--max-evals"),
-                      ("--n-kl-cap", "--n-kl-cap")):
+                      ("--n-kl-cap", "--n-kl-cap"),
+                      ("--batch-chunk", "--batch-chunk"),
+                      ("--flow-chunk", "--flow-chunk")):
         ap.add_argument(name, dest=dst.replace("-", "").replace("--", ""),
                         default=None)
     args, unknown = ap.parse_known_args()
@@ -148,6 +150,10 @@ def main() -> int:
         script_args += ["--max-evals", str(args.maxevals)]
     if args.nklcap:
         script_args += ["--n-kl-cap", str(args.nklcap)]
+    if args.batchchunk:
+        script_args += ["--batch-chunk", str(args.batchchunk)]
+    if args.flowchunk:
+        script_args += ["--flow-chunk", str(args.flowchunk)]
     if args.script_args:
         script_args += args.script_args.split()
     script_args += ["--out", outdir]

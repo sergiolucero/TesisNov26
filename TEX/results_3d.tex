@@ -811,6 +811,61 @@ penalty ``large'' must be checked against the cost differences they are meant to
 outweigh, and that check costs one line of arithmetic.
 
 
+\subsection{Does the trajectory change with a larger training sample?}
+\label{sec:3d-mtrain}
+
+The argument in Section~\ref{sec:3d-basin} compares \emph{policies} on one large
+sample. It does not show that the search would still \emph{land} there: a pattern
+search is nonconvex, so a larger training set can in principle move the
+trajectory as well as re-price it. The paper preset was therefore re-run with
+$M_{\text{train}}=1024$ --- sixteen times the original --- on the same grid, the
+same nine wells and the same three starting points, on one T4 (float32). The
+sweep was chunked ($6$ candidates at a time) because the full $1024$-scenario
+archive times $18$ candidates exceeds the card's $14.5$\,GB; with chunking each
+evaluation costs $10.0$\,s, so the wall-clock budget allowed $120$ evaluations per
+start instead of $400$.
+
+\begin{table}[t]
+  \centering
+  \caption{The paper grid at three training-sample sizes. The certified columns
+    are $2048$ fresh scenarios (seeds disjoint from training and test), so they
+    are paired across rows; $f$ is the penalized objective at $\rho_g=10^6$
+    recomputed on those same scenarios.}
+  \label{tab:3d-mtrain}
+  \begin{tabular}{@{}lrrrrrr@{}}
+    \toprule
+    $M_{\text{train}}$ & best train $f$ & $\sum_i q^*_i$ & active & certified rel. & CVaR & certified $f$ \\
+    \midrule
+    $64$   & $4.56\times10^{5}$ & $24.96$ & $1$ of $9$ & $0.9604$ & $0.214$ & $5.01\times10^{5}$ \\
+    $256$  & $4.60\times10^{5}$ & $26.05$ & $1$ of $9$ & $0.9731$ & $0.089$ & $4.67\times10^{5}$ \\
+    $1024$ & $4.65\times10^{5}$ & $27.34$ & $2$ of $9$ & $0.9722$ & $0.090$ & $4.72\times10^{5}$ \\
+    \midrule
+    \multicolumn{7}{@{}l}{\footnotesize four-well basin, for reference (searched at $M=64$): $50.00$, $4$ of $9$, $0.9727$, $0.103$, $5.58\times10^{5}$} \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+The trajectory does not change. At $M_{\text{train}}=1024$ the search returns the
+same structure it returned at $64$ and at $256$: one dominant well at
+$25.8$\,m$^3$/d near the southern boundary ($x=125$, $y=3$\,m) plus a token well
+at $1.6$\,m$^3$/d, $27.3$\,m$^3$/d in total. The certified reliability is
+$0.9722$ with Wilson $[0.9641,\,0.9785]$ --- clear of the gate, and the same
+figure as the $M=256$ policy to within a point. What grows with $M$ is the
+optimizer's own estimate of the cost, from $455$ to $459$ to $464$ thousand: the
+small-sample search was optimistic about its own objective, which is exactly the
+in-sample bias one expects and not a change of basin. The four-well policy, whose
+certified objective is $5.58\times10^{5}$, is not close.
+
+Two of the three starts end above the zero start's result --- $7.86\times10^{5}$
+from the capacity start and $6.39\times10^{5}$ from the $160$\,m$^3$/d start ---
+which is the same pattern the coarse grids show: from a large initial rate the
+compass search spends its budget walking back down and never recovers. The zero
+start, which in the degenerate level-3 experiment was the \emph{only} start and
+returned nothing, is here the one that finds the good basin in twelve iterations.
+The lesson recorded in Section~\ref{sec:3d-level3} is therefore not that a zero
+start is wrong but that a single start is.
+
+
 \section{What the plume movie shows}
 
 Each 3D run now also writes a movie of the same scenario untreated beside the

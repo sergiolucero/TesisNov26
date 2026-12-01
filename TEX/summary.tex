@@ -155,6 +155,14 @@ gap of $9.2\times10^4$, so the reliability term is worth half the money it is
 meant to govern. The four-well basin would only win for
 $\rho_g\gtrsim2.6\times10^6$.
 
+The basin choice is not an artifact of the training sample either. Re-running the
+search at $M_{	ext{train}}=1024$ --- sixteen times the original --- on the same
+grid, wells and three starts returns the same structure as at $64$ and $256$: one
+dominant well at $25.8\mth$ near the southern boundary plus a token well, certified
+$0.9722$ $[0.9641, 0.9785]$. Only the optimizer's estimate of its own cost moves,
+$455	o459	o464$ thousand, which is in-sample optimism rather than a different
+basin.
+
 The only conclusion that survives the larger ensemble unchanged is the negative
 one: $200\mth$ of pumping in the wide box buys $0.20$ reliability against a
 $0.94$ requirement. Sampling noise cannot explain a factor of five.

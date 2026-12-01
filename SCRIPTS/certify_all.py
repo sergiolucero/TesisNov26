@@ -64,6 +64,10 @@ JOBS = [
     ("quick_4well",      "run_quick_numpy",         2048, 4),
     ("quick_1well",      "run_quick_torch",         2048, 4),
     ("full_4well",       "run_full",                2048, 4),
+    # M_train sweep: the same grid and wells, more training scenarios. Scored on
+    # the SAME held-out seeds as the M=64/M=256 paper policies, so the basin
+    # comparison is paired scenario by scenario.
+    ("paper_1well_m1024", "run_paper_m1024",        2048, 4),
 ]
 
 SEED0 = 600000  # disjoint from training seeds (1000...) and test seeds (500000...)

@@ -274,6 +274,16 @@ at the objective and decisive at a marginal reliability gate.
   only win for rho_g >~ 2.6e6. One line of arithmetic checks whether a penalty can
   reorder anything; that line was never run.
 
+- **The trajectory, not just the policy, is invariant to sample size.** Re-running
+  the search at M_train=1024 (16x) with the same grid, wells and three starts lands
+  on the same structure as at 64 and at 256: one dominant well at ~26 m3/d near the
+  southern boundary plus a token well, certified 0.9722 [0.9641, 0.9785] on 2048
+  held-out scenarios. What changes with M is the optimizer's estimate of its own
+  cost (455 -> 459 -> 464 thousand): in-sample optimism, not a different basin. And
+  the zero start, which was the sole cause of the degenerate level-3 result when it
+  was the only start, is the one that finds the good basin here in twelve
+  iterations — a single start is the mistake, not a zero start.
+
 - **An artifact that cannot be re-scored is uncertified, not established.** The
   8000-cell `size_mid` failure (0.875 on 48 test scenarios) has no surviving
   policy file, so it cannot go through the 2048-scenario test that moved three of

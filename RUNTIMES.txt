@@ -709,3 +709,38 @@ Why the constraint never reorders anything: at rho_g=1e6 a tail violation of 0.2
 costs 4.4e4 while the cost gap between basins is 9.2e4, so the reliability term is
 worth about half the money it is supposed to arbitrate.  The four-well basin needs
 rho_g >= 2.6e6 to win.  Arithmetic worth doing once, before calling a penalty large.
+
+M_TRAIN SWEEP (64 / 256 / 1024) ON THE PAPER GRID
+=================================================
+Does a larger training sample move the *trajectory*, or only re-price it? The
+paper preset was re-run at M_train=1024 on the same grid/wells/3 starts (T4 f32,
+10.0 s/eval, 120 evals/start, 4089 s wall) and every policy was then certified on
+the same 2048 held-out scenarios:
+
+  M_train  best train f  sum q*  active   certified rel  CVaR   certified f
+  64       4.56e5        24.96   1 of 9   0.9604         0.214  5.01e5
+  256      4.60e5        26.05   1 of 9   0.9731         0.089  4.67e5
+  1024     4.65e5        27.34   2 of 9   0.9722         0.090  4.72e5
+  four wells (M=64 search): 50.00, 4 of 9, 0.9727, 0.103, 5.58e5
+
+Same basin every time: one dominant well ~26 m3/d near the southern boundary plus
+a token well. Certified reliability 0.9722 [0.9641, 0.9785]. Cost estimate grows
+with M (455 -> 464k), i.e. the small-sample search was optimistic about its own
+objective -- in-sample bias, not a basin change. Per start at M=1024: zero 4.654e5,
+capacity 7.858e5, 160 m3/d 6.393e5, so the zero start finds the good basin and the
+big starts walk back down.
+
+FOOTGUNS LEARNED RUNNING THIS
+------------------------------
+* M=1024 needs --batch-chunk (new CLI flags): the sweep holds
+  batch_chunk*n_candidates scenarios on the device, so the paper preset's
+  batch_chunk=None times 18 candidates OOMs a 14.5 GB T4 on start 2. --batch-chunk 6
+  --flow-chunk 8 fits.
+* 'colab run' streams the whole job over one websocket; a brief local DNS blip
+  killed it with 'RuntimeError: Connection was lost.' at iteration 6 (third
+  occurrence). SCRIPTS/run_detached_colab.py fixes the class: the job is started
+  detached inside the VM and the connection is only used for a launch plus a poll
+  every --interval seconds, so a failed poll stops nothing. Artifacts live at
+  content/tesis_repo/<outdir>/ (the job's cwd is the clone).
+* A stale kept session blocks new T4 allocation ('Allocation refused
+  (precondition failed)'); free it with `colab stop` and the next attempt succeeds.

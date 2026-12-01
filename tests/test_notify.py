@@ -10,6 +10,7 @@ import importlib.util
 import io
 import json
 import sys
+import urllib.parse
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -170,6 +171,33 @@ class TestWatcher(unittest.TestCase):
             self.assertEqual(event, "ok")
             self.assertIn("run_new", line)
             self.assertEqual(w.poll(), (None, ""))       # no repeat
+
+
+class ReplyMarkupIsPassedThrough(unittest.TestCase):
+    """Buttons are sent as a JSON-encoded reply_markup field."""
+
+    ENV = {"TELEGRAM_BOT_TOKEN": "T", "TELEGRAM_CHAT_ID": "9"}
+
+    def _capture(self, **kwargs):
+        captured = {}
+
+        def fake_urlopen(url, data, timeout=0):
+            captured["data"] = data
+            return _FakeResponse(b'{"ok": true}')
+
+        with mock.patch.dict("os.environ", self.ENV):
+            with mock.patch("urllib.request.urlopen", fake_urlopen):
+                ok = notify.send("hi", quiet=True, **kwargs)
+        self.assertTrue(ok)
+        return dict(urllib.parse.parse_qsl(captured["data"].decode("utf-8")))
+
+    def test_payload_carries_the_keyboard(self):
+        kb = {"inline_keyboard": [[{"text": "Jobs", "callback_data": "jobs"}]]}
+        fields = self._capture(reply_markup=kb)
+        self.assertEqual(json.loads(fields["reply_markup"]), kb)
+
+    def test_no_markup_means_no_field(self):
+        self.assertNotIn("reply_markup", self._capture())
 
 
 if __name__ == "__main__":

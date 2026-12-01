@@ -132,6 +132,18 @@ HELP = """I can start and watch simulations.
 
 Nothing else is accepted: I am not a shell."""
 
+# Inline buttons: the three commands an operator reaches for while a run is in
+# flight.  callback_data is short and whitelisted -- a callback never carries
+# free text, for the same reason a message never does.
+BUTTONS = (
+    ("Help", "help"),
+    ("Jobs", "jobs"),
+    ("Runs", "runs"),
+)
+BUTTON_COMMANDS = {data for _, data in BUTTONS}
+KEYBOARD = {"inline_keyboard": [[{"text": label, "callback_data": data}
+                                 for label, data in BUTTONS]]}
+
 
 class UsageError(ValueError):
     """A message that parsed but must not be executed."""
@@ -514,16 +526,21 @@ def status_report(run: Run) -> str:
 class Bot:
     def __init__(self, token: str, allowed: set[str], *, registry: Registry | None = None,
                  sender=None, launcher=None, cwd: Path = ROOT,
-                 pause: float = 90.0, log_dir: Path | None = None):
+                 pause: float = 90.0, log_dir: Path | None = None,
+                 api_post=None):
         self.token = token
         self.allowed = {str(a) for a in allowed}
         self.registry = registry or Registry()
-        self.send = sender or (lambda chat, text: notify.send(text, chat_id=chat))
+        self.send = sender or (lambda chat, text, **kw: notify.send(text, chat_id=chat,
+                                                                   **kw))
+        self.api_post = api_post or self._post
         self.launcher = launcher or default_launcher
         self.cwd = cwd
         self.pause = pause
         self.log_dir = log_dir or STATE_DIR
-        self.offset = int(load_json(STATE_DIR / "offset.json", {}).get("offset", 0))
+        # state lives with the registry (out3d_colab/bot by default); using
+        # STATE_DIR directly made the offset global and leaked into tests
+        self.offset = int(load_json(self.log_dir / "offset.json", {}).get("offset", 0))
 
     # -- transport ----------------------------------------------------------
     def get_updates(self, timeout: int = 25) -> list[dict]:
@@ -543,11 +560,48 @@ class Bot:
         updates = payload.get("result") or []
         for upd in updates:
             self.offset = max(self.offset, int(upd.get("update_id", 0)))
-        save_json(STATE_DIR / "offset.json", {"offset": self.offset})
+        save_json(self.log_dir / "offset.json", {"offset": self.offset})
         return updates
+
+    def _post(self, method: str, fields: dict) -> bool:
+        """One API call.  Never raises: a dead network must not kill the loop."""
+        url = API_ROOT.format(token=self.token, method=method)
+        payload = urllib.parse.urlencode(fields).encode("utf-8")
+        try:
+            with urllib.request.urlopen(url, payload, timeout=15) as resp:
+                body = resp.read().decode("utf-8", "replace")
+                return 200 <= resp.status < 300 and '"ok":true' in body.replace(" ", "")
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            print(f"[bot] {method} failed: {exc}", file=sys.stderr, flush=True)
+            return False
+
+    def answer_callback(self, callback_id: str | None, text: str = "") -> bool:
+        """Stop the spinner on a tapped button (Telegram requires an answer)."""
+        if not callback_id:
+            return False
+        fields = {"callback_query_id": str(callback_id)}
+        if text:
+            fields["text"] = text
+        return bool(self.api_post("answerCallbackQuery", fields))
+
+    def reply(self, chat: str, text: str, keyboard: bool = False) -> bool:
+        """Send text, optionally with the command keyboard attached."""
+        try:
+            if keyboard:
+                try:
+                    return bool(self.send(chat, text, reply_markup=KEYBOARD))
+                except TypeError:  # a sender that only takes (chat, text)
+                    return bool(self.send(chat, text))
+            return bool(self.send(chat, text))
+        except Exception as exc:  # a dead network must not kill the loop
+            print(f"[bot] reply failed: {exc}", file=sys.stderr, flush=True)
+            return False
 
     # -- dispatch -----------------------------------------------------------
     def handle(self, update: dict) -> str | None:
+        """Answer one update (message or tapped button); returns the reply."""
+        if "callback_query" in update:
+            return self.handle_callback(update["callback_query"])
         """Answer one update; returns the reply text (also sent)."""
         message = update.get("message") or update.get("edited_message") or {}
         chat = str((message.get("chat") or {}).get("id", ""))
@@ -560,10 +614,29 @@ class Bot:
             return None
         reply = self.command(text)
         if reply:
-            try:
-                self.send(chat, reply)
-            except Exception as exc:  # a dead network must not kill the bot
-                print(f"[bot] reply failed: {exc}", file=sys.stderr, flush=True)
+            name = text.split()[0].lower().split("@")[0]
+            want_keys = name.lstrip("/") in BUTTON_COMMANDS
+            self.reply(chat, reply, keyboard=want_keys)
+        return reply
+
+    def handle_callback(self, callback: dict) -> str | None:
+        """A tapped inline button: same dispatch as a typed command."""
+        message = callback.get("message") or {}
+        chat = str((message.get("chat") or {}).get("id", ""))
+        data = (callback.get("data") or "").strip()
+        # Answer first so the spinner stops even if we then refuse to reply.
+        self.answer_callback(callback.get("id"))
+        if not chat or data not in BUTTON_COMMANDS:
+            print(f"[bot] ignored callback {data!r} from chat {chat}",
+                  file=sys.stderr, flush=True)
+            return None
+        if self.allowed and chat not in self.allowed:
+            print(f"[bot] ignored callback from chat {chat}", file=sys.stderr,
+                  flush=True)
+            return None
+        reply = self.command("/" + data)
+        if reply:
+            self.reply(chat, reply, keyboard=True)
         return reply
 
     def command(self, text: str) -> str:

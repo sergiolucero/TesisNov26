@@ -131,6 +131,7 @@ shared GPU queue a retry loop on a broken command is other people's capacity.
 
 | `/presets` | the grids you may ask for |
 | `/jobs` | only what is live: minutes in, budget left, attempt, and how long the log has been silent (quiet for 15 min is reported `STALE`) |
+| buttons | every reply to `/help`, `/start`, `/jobs` or `/runs` carries an inline keyboard (Help / Jobs / Runs); a tap is answered with `answerCallbackQuery` and dispatched through the same handler as the typed command, and `callback_data` is checked against a three-element whitelist, so a button can carry no text at all |
 | `/runs` | every registered run, one line, with age and attempt count |
 | `/status <label>` | calibration, budget clamp, `-> f=`, `q*`, reliability, gates |
 | `/logs <label> [n]` | last `n` lines of that run's driver log |

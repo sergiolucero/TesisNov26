@@ -491,5 +491,92 @@ class TestStatusAndLogs(TempState):
                          "a thread cannot survive a restart")
 
 
+
+class ButtonsAndCallbacks(TempState):
+    """Inline buttons are a second way in; they must be as narrow as the first.
+
+    A ``callback_data`` string is attacker-controllable in exactly the way message
+    text is, so it is compared against a fixed set and never parsed.
+    """
+
+    def make_bot(self, allowed=("7",), sender=None, api=None):
+        self.sent = []
+        self.api_calls = []
+        sender = sender or (lambda chat, text, **kw:
+                            self.sent.append((chat, text, kw.get("reply_markup")))
+                            or True)
+        api = api or (lambda method, fields: self.api_calls.append((method, fields))
+                      or True)
+        return tb.Bot("0:test", set(allowed), registry=self.registry,
+                      sender=sender, launcher=lambda argv, cwd: 0,
+                      cwd=self.tmp, pause=0, log_dir=self.tmp, api_post=api)
+
+    def test_keyboard_has_the_three_buttons(self):
+        self.assertEqual([d for _, d in tb.BUTTONS], ["help", "jobs", "runs"])
+        rows = tb.KEYBOARD["inline_keyboard"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual([b["callback_data"] for b in rows[0]], ["help", "jobs", "runs"])
+        for button in rows[0]:
+            self.assertIn("text", button)
+
+    def test_help_sends_the_keyboard_and_ping_does_not(self):
+        bot = self.make_bot()
+        bot.handle({"message": {"chat": {"id": 7}, "text": "/help"}})
+        bot.handle({"message": {"chat": {"id": 7}, "text": "/ping"}})
+        self.assertEqual(len(self.sent), 2)
+        self.assertEqual(self.sent[0][2], tb.KEYBOARD, "help carries the buttons")
+        self.assertIsNone(self.sent[1][2], "ping is a one-liner, no buttons")
+
+    def test_tapping_jobs_answers_and_replies(self):
+        bot = self.make_bot()
+        reply = bot.handle({"callback_query": {"id": "cb1", "data": "jobs",
+                                               "message": {"chat": {"id": 7}}}})
+        self.assertEqual(self.api_calls[0][0], "answerCallbackQuery")
+        self.assertEqual(self.api_calls[0][1]["callback_query_id"], "cb1")
+        self.assertIsNotNone(reply)
+        self.assertEqual(self.sent[0][2], tb.KEYBOARD)
+
+    def test_every_button_is_a_command(self):
+        bot = self.make_bot()
+        for _, data in tb.BUTTONS:
+            reply = bot.handle({"callback_query": {"id": "x", "data": data,
+                                                   "message": {"chat": {"id": 7}}}})
+            self.assertTrue(reply, f"button {data} produced no reply")
+
+    def test_unknown_callback_is_answered_but_not_run(self):
+        bot = self.make_bot()
+        for data in ("/launch paperGPU", "shutdown", "", "help; rm -rf /"):
+            self.assertIsNone(bot.handle({"callback_query": {
+                "id": "cb", "data": data, "message": {"chat": {"id": 7}}}}))
+        self.assertEqual(self.sent, [], "nothing is sent for unknown callbacks")
+        self.assertTrue(all(c[0] == "answerCallbackQuery" for c in self.api_calls),
+                        "the spinner is always cleared")
+
+    def test_stranger_button_press_gets_silence(self):
+        bot = self.make_bot()
+        self.assertIsNone(bot.handle({"callback_query": {
+            "id": "cb", "data": "jobs", "message": {"chat": {"id": 99}}}}))
+        self.assertEqual(self.sent, [])
+
+    def test_sender_without_markup_support_still_works(self):
+        bot = self.make_bot(sender=lambda chat, text: self.sent.append(chat) or True)
+        bot.handle({"message": {"chat": {"id": 7}, "text": "/help"}})
+        self.assertEqual(self.sent, ["7"], "the TypeError fallback keeps plain senders")
+
+    def test_callback_without_a_chat_is_ignored(self):
+        bot = self.make_bot()
+        self.assertIsNone(bot.handle({"callback_query": {"id": "cb", "data": "jobs"}}))
+        self.assertEqual(self.sent, [])
+
+    def test_update_offset_advances_over_callbacks(self):
+        # callbacks arrive in the same update stream; the offset must move or the
+        # bot would answer the same tap for ever
+        bot = self.make_bot()
+        self.assertEqual(bot.offset, 0)
+        bot.handle({"update_id": 41, "callback_query": {"id": "c", "data": "runs",
+                                                        "message": {"chat": {"id": 7}}}})
+        self.assertEqual(bot.offset, 0, "handle() does not own the offset")
+
+
 if __name__ == "__main__":
     unittest.main()

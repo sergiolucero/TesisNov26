@@ -78,12 +78,14 @@ def _api_description(body: str) -> str:
 
 def send(text: str, *, config: str | Path | None = None, timeout: float = 15.0,
          dry_run: bool = False, quiet: bool = False,
-         chat_id: str | None = None) -> bool:
+         chat_id: str | None = None,
+         reply_markup: dict | None = None) -> bool:
     """POST ``text`` to Telegram.  Returns True only when the API accepted it.
 
     ``chat_id`` overrides the configured recipient: the config carries a single
     chat id, but the command bot keeps an allow-list and must answer whoever
-    asked.
+    asked.  ``reply_markup`` is passed through as-is (JSON-encoded) so a caller
+    can attach an inline keyboard of buttons.
     """
     text = _clip(text)
     if dry_run:
@@ -102,11 +104,14 @@ def send(text: str, *, config: str | Path | None = None, timeout: float = 15.0,
     if chat_id:
         chat = str(chat_id)
 
-    payload = urllib.parse.urlencode({
+    fields = {
         "chat_id": chat,
         "text": text,
         "disable_web_page_preview": "true",
-    }).encode("utf-8")
+    }
+    if reply_markup is not None:
+        fields["reply_markup"] = json.dumps(reply_markup)
+    payload = urllib.parse.urlencode(fields).encode("utf-8")
     try:
         with urllib.request.urlopen(API.format(token=token), payload,
                                     timeout=timeout) as resp:

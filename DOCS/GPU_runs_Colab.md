@@ -294,8 +294,8 @@ The two are visually identical to float64 tolerance (objective agreement was
 | paperGPU\_level2 | torch T4 | 96×48×24 | --- | --- | interrupted (connection loss at calibration) | --- |
 | paperGPU\_big | torch T4 f32 | 64×128×16 (ly=400 m) | 6445 s | 1 098 284 | 9 wells, 200.0 m3/d (**at cap**) | **0.070** (gate **fails**) |
 | paperGPU\_big | torch A100 f64 | 64×128×16 (ly=400 m) | 5566 s | 1 098 259 | 9 wells, 200.0 m3/d (**at cap**) | **0.102** (gate **fails**) |
-| paperGPU\_level3 | **torch T4 f32** | 128×64×32 | 9171 s | 365 005 | **q\* = 0 (degenerate, n\_starts=1)** | 1.000 (vacuous) |
-| paperGPU\_level3 | **torch A100 f64** | 128×64×32 | 8194 s | 365 000 | **q\* = 0 (degenerate, n\_starts=1)** | 1.000 (vacuous) |
+| paperGPU\_level3 | **torch T4 f32** | 128×64×32 | 9171 s | 365 005 | q\* = 0 (n\_starts=1) — policy withdrawn | 1.000 (record defective) |
+| paperGPU\_level3 | **torch A100 f64** | 128×64×32 | 8194 s | 365 000 | q\* = 0 (n\_starts=1) — policy withdrawn | 1.000 (record defective) |
 
 Artifacts: `out3d_colab/run_<preset>/` holds `metrics.json`, `policy.json`,
 `run_config.json`, `movies/`, and (with `--zip`) `colab3d_results.zip`.
@@ -367,6 +367,18 @@ batched Krylov solve is memory-bound. Run A is the controlled comparison to
 `paperGPU` (same accelerator and dtype, grid the only change); run B is the
 architecture twin. Both keep the three starts (q0 sums 0 / 225 / 160) — never
 clamp `n_starts` to 1 from the zero start.
+
+**Level-3 policy withdrawn (2026-12-02).** The level-3 job was re-run with
+`--n-starts 3` (run_level3_ns3: 96 evaluations, 129.3 s/eval, 15 443 s wall) and
+returned q* = 0 again, this time reporting `mean_G = cvar_G = -1.000` in all 192
+scenarios — a compliance record that says the concentration at the monitoring
+cell was exactly zero. Rebuilding the identical preset locally contradicts it:
+one unpumped scenario gives peak-in-window C = 26.2 mg/L at the monitoring cell
+(G = +25.2), and the run's own training seeds 1000/1001 give G = +20.9/+14.9.
+So the plume does reach x = 185 m at this grid and the constraint binds by a
+factor of twenty; the level-3 *policy* column is withdrawn pending a re-run, and
+only the architecture measurement stands. The discriminant is the historical-
+plume level-3 job, which runs the same grid with a 12-point monitoring lattice.
 
 ### Outcome: capacity-pinned, and still not certifiable
 

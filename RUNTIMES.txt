@@ -869,3 +869,32 @@ Ops: both level3 sessions were terminated by the Colab backend mid-run around
 server"); jobs write results only at the end, so they were relaunched from
 scratch.  The orchestrator now rebuilds its argv per attempt and attaches
 (--attach) instead of relaunching when the remote job is alive.
+
+LEVEL-3 POLICY WITHDRAWN: A COMPLIANCE RECORD THAT READS ZERO
+=============================================================
+The level-3 job (128x64x32 = 262 144 cells, 9 wells) was re-run with
+--n-starts 3 to test the "a single zero start certifies do-nothing" reading.
+Run: 96 evaluations (32 per start) at 129.3 s/eval, 15 443 s wall, f* = 365 005,
+q* = 0 again -- and the reported diagnostics say the constraint never binds:
+mean_G = cvar_G = -1.000 in every one of the 192 scenarios, train and test,
+no-pump and uniform-capacity alike.  G = -1 with creg = 1 means the concentration
+at the monitoring cell (x = 185 m) was exactly zero at every step.
+
+That record does not survive a rebuild of the identical preset:
+  SCRIPTS/_probe_level3_single.py  (one unpumped scenario, store_fields)
+    peak-in-window C: 1.1 at x=25 m, 5.0 at 50, 20.3 at 87.5, 38.6 at 150,
+                      25.6 at 187.5 -> monitoring cell (x=184.4 m) peak 26.2,
+                      G = +25.2
+  SCRIPTS/_probe_level3_cells.py  (the archive path the optimizer uses)
+    seeds 1000/1001 (the run's own): G = +20.9, +14.9; seed 777: G = +24.8
+So the plume does reach x = 185 m at this grid and the constraint binds by a
+factor of twenty.  A third hint agrees: the run's well layout spans x 64-105 m
+where paperGPU's spans 96-167 m, i.e. the VM's plume travelled roughly half as
+far as the rebuilt one.
+
+Consequence: the level-3 *policy* column is withdrawn (TEX/results_3d.tex
+sec:3d-level3, table tab:3d-level3-vacuous); only the architecture table stands,
+plus the float32/float64 noise datum (365 005.12 vs 365 000.00).  The
+discriminant is the historical-plume level-3 job, same grid, 12-point monitoring
+lattice: if its record is zero too, the defect is the grid/solver pair, not the
+policy.  Both probes are kept in SCRIPTS/ (leading underscore = ad hoc).

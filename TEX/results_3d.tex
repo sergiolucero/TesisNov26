@@ -120,7 +120,7 @@ head constraint as the 2D runs.
     paperGPU & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.961$ (1 dominant well) \\
     paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
     paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
-    paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & degenerate, $\mathbf{q}^*=\mathbf{0}$ \\
+    paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & $\mathbf{q}^*=\mathbf{0}$: record withdrawn (Sec.~\ref{sec:3d-level3}) \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -475,30 +475,79 @@ tracks the stencil rather than the LU fill-in of the NumPy path
 interrupted by a session loss and produced no policy; its calibration survives
 because it is logged before the search begins.
 
-The policies the two searches returned are the same --- and they are the
-degenerate one. Both runs converged to $\mathbf{q}^*=\mathbf{0}$: the A100 in
-$57$ evaluations over $7$ pattern-search iterations, the T4 in $41$ over $5$,
-each halving the compass step from $6.25$\,m$^3$/d (the A100 down to $0.098$,
-the T4 to $0.391$ when its budget ran out) without ever finding a candidate
-better than the origin ($J(0)=365\,000$, the unpumped penalty). The result is
-mechanically unsurprising and instructively so. A compass pattern search
-started at $\mathbf{q}_0=\mathbf{0}$ sees only candidates of order the current
-step, and a few m$^3$/d of pumping costs more than it recovers in
-$\mathcal{G}$; every iteration therefore re-commits to the origin, the step
-contracts, and the optimizer certifies the no-pumping corner. The real optimum
-sits across a barrier the local pattern can never climb: the
-\texttt{paperGPU} preset of Section~\ref{sec:3d-gpu} reached it only because
-its three starts begin at $\sum q_0 \in \{0, 225, 160\}$\,m$^3$/d. The
-comparison pinned $n_{starts}=1$ to fit both cards into one budget, which made
-the search fair and its result vacuous --- Table~\ref{tab:3d-level3-cost}
-stands as an architecture measurement; neither $\mathbf{q}^*$ is a policy.
-The one architectural distinction that did surface is numerical: the T4's
-float32 unpumped objective is $365\,005.12$ against the A100's float64
-$365\,000.00$, a $1.4\times10^{-5}$ relative noise floor that is invisible at
-the objective but is exactly the error that matters when a reliability gate is
-counted at its margin. Rerunning level~3 with nonzero starts --- the A100's
-$57$-evaluation budget is enough for three $19$-evaluation starts --- is the
-direct next step.
+The two runs in Table~\ref{tab:3d-level3-cost} returned the same policy, and it
+is the degenerate one: $\mathbf{q}^*=\mathbf{0}$ in $57$ evaluations over $7$
+pattern-search iterations on the A100 and in $41$ over $5$ on the T4, each
+halving the compass step from $6.25$\,m$^3$/d without finding a candidate better
+than the origin. That much was expected of a search pinned to $n_{starts}=1$ at
+$\mathbf{q}_0=\mathbf{0}$: a compass sweep at the origin sees only candidates of
+order the current step, a few m$^3$/d of pumping costs more than it recovers,
+and the step contracts onto the no-pumping corner. The obvious repair is the
+multi-start of Section~\ref{sec:3d-gpu}, so the job was rerun with the three
+starts the implementation builds by default --- summing to $0$, $225$ and
+$160$\,m$^3$/d --- on a $210$-minute budget that clamps the search to $32$
+evaluations per start, $96$ in all at $129.3$\,s each.
+
+The repair did not change the answer. The zero start reproduced the corner in
+four iterations ($f=3.65\times10^{5}$ at $\sum q=0$), the capacity start walked
+back down to zero, and the run finished at $\mathbf{q}^*=\mathbf{0}$ with
+$f^*=365\,005$. What the run reported about \emph{why} is the part that does not
+survive checking. Its compliance record came back at
+$\mathcal{G}\equiv-1.000$ in all $192$ scenarios --- training, test, un-pumped
+baseline and the uniform-capacity baseline alike --- which says the concentration
+at the monitoring cell was exactly zero at every step of the compliance window,
+so the constraint never bound and pumping could only cost money. Read at face
+value, that is a statement about the grid: at $\mathrm{d}x=\mathrm{d}y=1.6$\,m
+the numerical dispersion that smeared the coarse-grid plume downstream would be
+gone, the plume would stay near the source, and the finest grid in the ladder
+would be the \emph{easiest} problem rather than the hardest.
+
+That reading is wrong, and the check is cheap. Rebuilding the same preset from
+the same code, with one scenario and no pumping, puts the plume exactly where
+the coarse grids put it: the peak-in-window concentration is
+$1.1$\,mg/L at $x=25$\,m, $5.0$ at $50$\,m, $20.3$ at $87.5$\,m,
+$38.6$ at $150$\,m and $25.6$ at $187.5$\,m, so the monitoring cell at
+$x=184.4$\,m sees a peak of $26.2$\,mg/L and $\mathcal{G}=+25.2$. The same
+archive evaluated at the run's own training seeds returns $\mathcal{G}=+20.9$
+and $+14.9$ for scenarios $1000$ and $1001$, and $+24.8$ at seed $777$. The
+plume reaches the monitoring point; the constraint binds by a factor of twenty;
+and a second, independent hint agrees, because the run's own well layout sits at
+$x=64$--$105$\,m where \texttt{paperGPU}'s sits at $x=96$--$167$\,m --- a plume
+that travelled half as far as the one this analysis reconstructs.
+
+\begin{table}[t]
+  \centering
+  \caption{The level-3 rerun, and the check that contradicts its compliance
+    record. The run's own numbers are the first four rows; the last two are a
+    rebuild of the identical configuration, which finds the constraint binding
+    by an order of magnitude.}
+  \label{tab:3d-level3-vacuous}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    diagnostic & as reported & rebuilt locally \\
+    \midrule
+    starts / evaluations & $3$ / $96$ & --- \\
+    cost per full-archive evaluation & $129.3$\,s & --- \\
+    $\mathbf{q}^*$ & $(0,\dots,0)$ & --- \\
+    observed $\mathcal{G}$ & $-1.000$ every scenario & $+20.9$, $+14.9$ \\
+    peak C at the monitoring cell & $0$ & $26.2$\,mg/L \\
+    implied compliance margin & $1.000$ & $-25.2$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+So the level-3 policy column is withdrawn rather than interpreted. What the
+experiment establishes is Table~\ref{tab:3d-level3-cost}, the architecture
+measurement, and one numerical datum worth keeping: the T4's float32 unpumped
+objective is $365\,005.12$ against the A100's float64 $365\,000.00$, a
+$1.4\times10^{-5}$ relative noise floor --- invisible in the objective, and
+exactly the error that matters when a reliability gate is counted at its margin.
+A compliance record that reads zero in every scenario is a defect to be
+diagnosed and re-run, not a finding about aquifers, and the discriminant is
+already queued: the historical-plume presets run the same $262\,144$-cell grid
+with a monitoring lattice over the plume footprint, and their compliance record
+is non-zero at $32\,768$ cells. If the level-3 record is zero again there, the
+defect is in the grid-and-solver pair and not in this policy.
 
 \section{Quadrupling the second dimension: is the one-well optimum an artifact?}
 \label{sec:3d-big}
@@ -879,11 +928,12 @@ certified objective is $5.58\times10^{5}$, is not close.
 Two of the three starts end above the zero start's result --- $7.86\times10^{5}$
 from the capacity start and $6.39\times10^{5}$ from the $160$\,m$^3$/d start ---
 which is the same pattern the coarse grids show: from a large initial rate the
-compass search spends its budget walking back down and never recovers. The zero
-start, which in the degenerate level-3 experiment was the \emph{only} start and
-returned nothing, is here the one that finds the good basin in twelve iterations.
-The lesson recorded in Section~\ref{sec:3d-level3} is therefore not that a zero
-start is wrong but that a single start is.
+compass search spends its budget retreating and never recovers. The zero start is
+here the one that finds the good basin, in twelve iterations. That is the lesson: a zero
+start is not wrong, and on this grid it is the best of the three. The earlier
+reading --- that the level-3 corner was a single-start artifact --- was tested and
+abandoned in Section~\ref{sec:3d-level3}: three starts there returned the same
+corner, with a compliance record that does not survive checking.
 
 
 \section{Can a better optimiser beat the search?}

@@ -808,3 +808,26 @@ Pyomo needs an AMPL .nl, i.e. the physics as equations: 4096 cells x 100 steps x
 M is ~1e7 state variables per scenario set, so the NLP route is not viable at
 these grids; SLSQP consumes the black-box adjoint gradient instead.  IPOPT/HiGHS
 are used where the model IS algebra (the LP/MIP in pyomo_opt.py).
+
+THE 2001 PROBLEM: AN EXPANDED COMPLIANCE REGION (full note: DOCS/2001_problem.txt)
+==================================================================================
+With history_years = 5 the plume has already left the single downstream point by
+the compliance window.  Measured on the level3 grid (SCRIPTS/_probe_extent.py,
+1 scenario, float32): window peak C is 0.68 at x=50 m, 20 at x=69 m, 472 at
+x=87.5 m, 1e-7 at x=100 m, and exactly 0 for x >= 112 m -- and 0 at x = 185 m
+(taken at x=50 m?).  So q*=0 satisfies the constraint and the problem is vacuous
+for a geometric reason, not a search reason.
+
+Fix: presets take `compliance_region = [x0, x1, nx, y0, y1, ny]`; COMPLIANCE_2001
+= (45, 100, 4, 10, 90, 3) monitors the footprint.  Default is unchanged, so every
+earlier run is bit-identical.
+
+Level3 probe with the region (2 scenarios, ~110 s per evaluation, local CPU):
+  q = 0                       mean J 368 663.9  (residual 365 004, time 3 660)
+                              G = [91.10, 31.38]   reliability 0.000
+  q = 12.5 on all 9 wells     mean J 777 047.4  pump 410 625 treat 358 136
+                              G = [-0.973, -0.964] reliability 1.000  tau 1424 d
+Non-vacuous and feasible: the optimizer now has a real interval to search.
+
+Cost of the spin-up at level3: 50 unpumped steps take 114-247 s on local CPU at
+M=5 (float32); the compliance lattice itself is 12 record cells, a few MB.

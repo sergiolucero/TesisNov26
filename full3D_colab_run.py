@@ -1749,6 +1749,7 @@ class TransportBatch3D:
     C_final: torch.Tensor                # (S, M, n)
     mass: dict
     report: TorchKrylovReport = field(default_factory=TorchKrylovReport)
+    fields: Optional[torch.Tensor] = None   # (nsteps+1, S, M, n) if store_fields
 
     @property
     def n_steps(self) -> int:
@@ -1894,6 +1895,7 @@ def transport_batch3d(grid, aquifer, flow: FlowModelTorch3D, resp: FlowResponses
         C_final=C.reshape(S, M, n),
         mass=mass,
         report=report,
+        fields=C_fields,
     )
 
 

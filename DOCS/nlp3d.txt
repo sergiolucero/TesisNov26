@@ -123,6 +123,16 @@ adjoint.  SLSQP consumes that gradient directly; IPOPT cannot without the .nl
 layer.  IPOPT/HiGHS are used where the model *is* algebra: the LP and MIP in
 pyomo_opt.py.
 
+MEMORY (and the paper-grid attempt)
+-----------------------------------
+The adjoint keeps one field per time step (`nsteps x M x n` doubles): 131 MB on
+the paper grid at M=40, and roughly 400 MB for the whole call.  This machine has
+8 GB and, with the browser and the rest of the session resident, about 1 GB free,
+so the paper-grid SLSQP run was killed twice by the allocator mid-sweep.  The
+quick-grid comparison above is therefore the measured one; the paper-grid datapoint
+in this file is the LP (which needs no adjoint and did run).  Chunking the adjoint
+over scenarios is the fix, and is not implemented.
+
 FOOTGUNS
 --------
 * The adjoint systems are transposed advection-diffusion: less diagonally dominant

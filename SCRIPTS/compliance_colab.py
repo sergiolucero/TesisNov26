@@ -79,6 +79,23 @@ else:
     print("TAIL NOLOG", flush=True)
 """
 
+PROBE_CELL = """\
+import os
+p = {out!r}
+try:
+    pid = open(os.path.join(p, "pid")).read().strip()
+except OSError:
+    pid = "NONE"
+alive = False
+if pid != "NONE":
+    try:
+        os.kill(int(pid), 0)
+        alive = True
+    except (OSError, ValueError):
+        pass
+print("ALIVE" if alive else "DEAD", pid, flush=True)
+"""
+
 
 def log(msg: str) -> None:
     print(f"[c2001] {time.strftime('%H:%M:%S')} {msg}", flush=True)
@@ -166,6 +183,20 @@ def collect_level3_ns3(card_cfg: str) -> bool:
     return False
 
 
+def remote_job_alive(card: str, out: str) -> bool:
+    """True if a detached job process for ``out`` is still alive on the VM."""
+    probe = ROOT / "out3d_colab" / "probe_job.py"
+    probe.write_text(PROBE_CELL.format(out=out), encoding="utf-8")
+    try:
+        proc = subprocess.run(colab_base(card)
+                              + ["exec", "-f", str(probe), "--timeout", "120"],
+                              cwd=ROOT, capture_output=True, text=True,
+                              timeout=420)
+        return "ALIVE" in (proc.stdout or "")
+    except subprocess.TimeoutExpired:
+        return False
+
+
 def run_job(card: str, job: dict) -> bool:
     """Run one compliance job through the detached driver, retry once on a
     provisioning/download failure.  Returns True if the zip is local."""
@@ -186,6 +217,9 @@ def run_job(card: str, job: dict) -> bool:
     say(f"[TESIS] c2001 {label}: launching "
         f"(budget {job['budget']:.0f} min, 3 starts)")
     for attempt in (1, 2):
+        if not local_zip.exists() and remote_job_alive(card, job["out"]):
+            argv += ["--attach"]
+            log("remote job already alive; collecting with --attach")
         log(f"job {label} attempt {attempt}: {' '.join(argv)}")
         rc = subprocess.call(argv, cwd=ROOT)
         if local_zip.exists() and local_zip.stat().st_size > 0:

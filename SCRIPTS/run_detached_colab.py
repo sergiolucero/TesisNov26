@@ -129,6 +129,10 @@ def main() -> int:
                          "transient on this account)")
     ap.add_argument("--pause", type=float, default=150.0,
                     help="seconds between provisioning attempts")
+    ap.add_argument("--attach", action="store_true",
+                    help="do not launch: poll and collect a job already running "
+                         "in <out>/ on the session named by --config (use "
+                         "after a driver lost its polls)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--script-args", default="",
                     help="extra args for full3D_colab_run.py, e.g. '--zip'")
@@ -180,15 +184,17 @@ def main() -> int:
     base = ["--config", args.config, "--auth", args.auth]
     started = time.time()
 
-    # 1. rent the VM and launch detached
+    # 1. rent the VM and launch detached (skipped with --attach)
+    if args.attach:
+        print("[detached] attach mode: polling an existing remote run", flush=True)
     start_py = tmproot / "start_cell.py"
     start_py.write_text(START_CELL.format(url=REPO, commit=commit, outdir=outdir,
                                           args=" ".join(script_args)),
                         encoding="utf-8")
     launch_cmd = [COLAB] + base + ["run", "--gpu", args.gpu, "--timeout", "0",
                                     "--keep", str(start_py)]
-    rc = 1
-    for attempt in range(1, args.attempts + 1):
+    rc = 0 if args.attach else 1
+    for attempt in range(1, 1 if args.attach else args.attempts + 1):
         print(f"[detached] provisioning attempt {attempt}/{args.attempts} ...",
               flush=True)
         rc = subprocess.run(launch_cmd, cwd=ROOT, timeout=1800).returncode
@@ -214,9 +220,14 @@ def main() -> int:
     poll_failures = 0
     while time.time() - started < args.max_wait:
         time.sleep(args.interval)
-        proc = _colab(base + ["exec", "-f", str(poll_py), "--timeout", "120"],
-                      timeout=300)
-        out = proc.stdout
+        try:
+            proc = _colab(base + ["exec", "-f", str(poll_py),
+                          "--timeout", "120"], timeout=300)
+            out, err = proc.stdout, proc.stderr
+        except subprocess.TimeoutExpired:
+            # a hung poll says nothing about the job: count it and go on,
+            # never let it kill the collector (a 3h run was lost this way)
+            out, err = "", "poll timed out after 300s"
         if "----BEGIN----" in out and "----END----" in out:
             text = out.split("----BEGIN----", 1)[1].rsplit("----END----", 1)[0]
             if text:
@@ -232,7 +243,7 @@ def main() -> int:
         else:
             poll_failures += 1
             print(f"[detached] poll {poll_failures} failed (job keeps running): "
-                  f"{(proc.stderr or out).strip()[:120]}", flush=True)
+                  f"{(err or out).strip()[:120]}", flush=True)
             if poll_failures >= 8:
                 print("[detached] too many poll failures; giving up locally",
                       flush=True)

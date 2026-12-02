@@ -67,8 +67,10 @@ import os
 p = {out!r}
 print("PID", open(os.path.join(p, "pid")).read().strip()
       if os.path.exists(os.path.join(p, "pid")) else "NONE", flush=True)
-print("ZIP", "True" if os.path.exists(os.path.join(p, "colab3d_results.zip"))
-      else "False", flush=True)
+# the job runs with cwd=/content/tesis_repo, so the zip lands under the repo
+# checkout while run.log/pid live at the kernel-relative path.
+zip_repo = os.path.join("/content/tesis_repo", p, "colab3d_results.zip")
+print("ZIP", "True" if os.path.exists(zip_repo) else "False", flush=True)
 log = os.path.join(p, "run.log")
 if os.path.exists(log):
     t = open(log, errors="replace").read()
@@ -132,7 +134,7 @@ def collect_level3_ns3(card_cfg: str) -> bool:
                               cwd=ROOT, capture_output=True, text=True,
                               timeout=420)
         txt = proc.stdout or ""
-        if "ZIP True" in txt:
+        if "ZIP True" in txt or "zipped ->" in txt:
             log("level3_ns3 zip ready on the VM; downloading")
             remote = (f"content/tesis_repo/{LEVEL3_NS3}/colab3d_results.zip")
             dl = subprocess.run(colab_base("t4")
@@ -178,6 +180,9 @@ def run_job(card: str, job: dict) -> bool:
             "--out", job["out"]]
     local_zip = ROOT / job["out"] / "colab3d_results.zip"
     label = f"{CARDS[card]} {job['preset']} {job['dtype']}"
+    if local_zip.exists() and local_zip.stat().st_size > 0:
+        log(f"job {label}: zip already local; skipping (restart safety)")
+        return True
     say(f"[TESIS] c2001 {label}: launching "
         f"(budget {job['budget']:.0f} min, 3 starts)")
     for attempt in (1, 2):

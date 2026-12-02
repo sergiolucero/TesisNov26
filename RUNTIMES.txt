@@ -831,3 +831,41 @@ Non-vacuous and feasible: the optimizer now has a real interval to search.
 
 Cost of the spin-up at level3: 50 unpumped steps take 114-247 s on local CPU at
 M=5 (float32); the compliance lattice itself is 12 record cells, a few MB.
+
+2001 COMPLIANCE RUNS ON COLAB (2026-12-02, in progress)
+==================================================================================
+Full compliance matrix launched with SCRIPTS/compliance_colab.py (per-card
+orchestrator, detached driver, --n-starts 3 everywhere, T4 f32 / A100 f64):
+
+  paperGPU_2001        A100 f64  90 min   DONE    out3d_colab/run_paperGPU_2001_a100f64
+  paperGPU_2001        T4   f32  90 min   DONE    out3d_colab/run_paperGPU_2001_t4f32
+  paperGPU_2001_level3 A100 f64  210 min  relaunched after a backend purge
+  paperGPU_2001_level3 T4   f32  210 min  relaunched after a backend purge
+
+The level3_ns3 run (old single-point compliance, collected by the same
+orchestrator) returned q*=0, no-pump reliability 1.0: at level3 the old
+geometry is vacuous for a geometric reason, as DOCS/2001_problem.txt predicts.
+
+paperGPU_2001 twins (64x32x16, 5 y history, COMPLIANCE_2001 lattice):
+
+  metric                    A100 f64              T4 f32
+  q* total                  76.17 m3/d            76.17 m3/d
+    wells                  [0,0,13.28,0,0,0.39,0,50,12.5]   [0,0,15.23,0,0,0,0,50,10.94]
+  test mean J              644 915               644 920
+  test mean G              -0.593                -0.585
+  test reliability         0.8984 (115/128)      0.8984 (115/128)
+  no-pump reliability      0.1016                0.1016
+  gates                    reliability FAILS      reliability FAILS
+
+The twins agree to five figures, so dtype is not the story.  The optimizer's
+SAA/CVaR solution converts the no-pump 0.10 into 0.898 test reliability, but
+it does not clear the 0.94 gate at n=128 -- and it fails identically on both
+cards, so the gap is a property of the policy, not sampling noise between
+cards.  Certification at n=2048 (SCRIPTS/certify_policy.py) is the next step
+once the level3 pair lands.
+
+Ops: both level3 sessions were terminated by the Colab backend mid-run around
+05:30-05:45 local (both registries pruned, "No active sessions found on
+server"); jobs write results only at the end, so they were relaunched from
+scratch.  The orchestrator now rebuilds its argv per attempt and attaches
+(--attach) instead of relaunching when the remote job is alive.

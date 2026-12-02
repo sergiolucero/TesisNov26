@@ -1,0 +1,139 @@
+ADJOINT GRADIENTS FOR THE 3D SAA PROBLEM
+========================================
+(2026-12-01)  SCRIPTS/adjoint3d.py, SCRIPTS/nlp3d.py, tests/test_adjoint3d.py
+
+WHY
+---
+Every 3D result in this thesis was obtained derivative-free.  The compass search
+pays one full SAA evaluation per candidate: 200-800 evaluations on the paper
+grids, and each sweep costs 2*n_wells of them.  The obvious question is whether a
+gradient would make the design cheaper.  It is also the question behind the
+"the search is the wall" section: if the wall is the derivative, an adjoint is
+the way through it.
+
+THE STRUCTURE THAT MAKES IT CHEAP
+---------------------------------
+`transport_batch3d` marches implicit Euler with a *time-independent* operator:
+
+    A(q) C_k = st C_{k-1} + b_k ,      st = R phi V / dt,
+
+and A(q) is *affine* in the well rates: the upwind advection coefficients are
+linear in the velocity, the velocity is linear in the heads, the heads are linear
+in q (the flow responses are computed once), and the well sink enters the
+diagonal linearly.  Therefore
+
+    dA/dq_i = d(advection)/dq_i + diag(w_i),
+
+where w_i are the well's cell weights.  One backward sweep with the transposed
+operator then produces every dJ/dq_i at the cost of a single extra forward run,
+*independent of the number of wells*.  The forward trace is stored (one field per
+step), dL/dq_i = sum_k lambda_k . (dA/dq_i) C_k, and
+
+    A^T lambda_k = st lambda_{k+1} + S_k ,   S_k = -dL/dC_k.
+
+Upwinding is only *piecewise* linear: the magnitude of a face coefficient is
+linear in the velocity, but which side is upwind is decided by the sign of the
+total velocity.  Differentiating with the upwind pattern frozen at the current q
+is the exact derivative there.  Getting this wrong is not academic -- building
+dA/dq from the well's own unit-rate velocity (ignoring the background flow)
+mispredicts the stencil by up to 75% on the cells where the well's contribution
+and the regional flow disagree in sign.
+
+WHAT IS DIFFERENTIATED
+----------------------
+* mean of J_pump + J_treat + J_res (the smooth part of the cost), and
+* CVaR_alpha(G) through the terminal source at the arg-max (step, cell), with the
+  Rockafellar-Uryasev weights; the constraint is fed to the solver separately, so
+  the reliability gate is a constraint and not a penalty.
+* J_time is NOT differentiated (a soft last-violation time times a sigmoid of the
+  peak excess: ~1% of the objective, and its arg-max bookkeeping would need its
+  own adjoint).  It is still present in the reported penalized f.
+
+VERIFICATION (tests/test_adjoint3d.py, 8 tests, 13 s)
+------------------------------------------------------
+* A^T is the transpose: <Ax, y> = <x, A^T y> to 1e-10.
+* dA/dq_i matches a finite difference of A at dq = 0.01 to 1e-8 relative.
+* d(mean cost)/dq matches central differences to < 1e-4 relative (h = 0.02;
+  at h = 0.5 the *difference quotient itself* is off by 1e-3 because the upwind
+  pattern flips inside the step).
+* d(CVaR)/dq matches central differences to < 1e-3 relative, and CVaR itself
+  reproduces the library value to 1e-9.
+* The smooth value reproduces `evaluate_many` to 1e-9 relative.
+
+THE OPTIMISER
+-------------
+`nlp3d.py` solves
+
+    min_q  mean_m J_m(q)      s.t.  CVaR_alpha(G(q)) <= 0,  0 <= q <= q_max,
+                                    sum_i q_i <= Q_max
+
+with SLSQP and the adjoint gradient (the same solver the 2D stack uses in
+`stoch/optimize.py: slsqp_adjoint`).  Multi-start: zero, half capacity, random.
+
+MEASURED -- quick grid (20x10x5 = 1000 cells, n_kl = 557, 6 wells, M = 40/128)
+
+    method                    forward sims   gradient evals   penalized f
+    compass (from zero)            121              -           403 424.03
+    SLSQP (two starts)               -             46           403 548.90
+    no pumping                       1              -           365 139 (rel 0.641)
+
+    held-out (M_test = 128): rel 0.9922 [0.957, 0.999] for BOTH designs;
+    mean_J 403 278 (compass) vs 403 536 (SLSQP), 26.2 vs 26.4 m3/d in one well.
+
+So the two methods find the *same design* -- a single well at ~26 m3/d in the
+cheap basin -- and the compass gets there in 121 evaluations while SLSQP needs 46
+gradients, each costing about three forward simulations (the trace plus
+nsteps adjoint solves).  On this grid the adjoint therefore buys nothing: the
+compass's first coarse sweep already lands in the basin, because the objective is
+almost flat in how the pumping is split.
+
+WHY THE GRADIENT DOES NOT WIN HERE
+----------------------------------
+The expensive part of this problem is not finding a descent direction, it is
+*satisfying the tail constraint*.  At the compass's operating point the CVaR is
+exactly binding, and the adjoint's linearisation of it is only valid locally, so
+SLSQP spends most of its iterations re-establishing feasibility --- the same
+"compliance is non-monotone" problem that defeats the LP surrogate in
+DOCS/pyomo_opt.txt.  The compass absorbs this by evaluating whole candidate
+designs (it never trusts a local model) and the cost of that is 2*n_wells
+evaluations per sweep.
+
+THE VALUE OF THE ADJOINT IS NOT THE OPTIMISER
+---------------------------------------------
+It is the *marginal costs*, and they settle a question the search could not: the
+objective is flat in the split of pumping across wells (adding one 6.25 m3/d step
+on any inactive well changes f by +2.27e4, essentially the pumping cost alone),
+so a design is characterised by *which* well carries the flow and how much, not
+by the shape of the split.  An adjoint gives those marginals for one forward run;
+the search needs one run per candidate to see the same thing.  That is also the
+honest recommendation: keep the derivative-free search for the design, and use
+the adjoint when the question is "what does one more m3/d here buy?".
+
+IPOPT
+-----
+IPOPT 3.13.2 is available on this machine (the IDAES binaries,
+`python -m pip install idaes-pse` then `idaes get-extensions`; the executable is
+`%LOCALAPPDATA%/idaes/bin/ipopt.exe`), alongside pyomo 6.11.0 and highspy.  Pyomo
+drives IPOPT through an AMPL .nl file, which means the objective and constraints
+must be *algebraic in the decision variables*.  Our physics is a black box of
+4096 cells x 100 steps x 40 scenarios -- putting the transport into the model
+would create ~16 million state variables per scenario set, so the embedded-model
+route is out of reach at these grids, and the gradient has to come from the
+adjoint.  SLSQP consumes that gradient directly; IPOPT cannot without the .nl
+layer.  IPOPT/HiGHS are used where the model *is* algebra: the LP and MIP in
+pyomo_opt.py.
+
+FOOTGUNS
+--------
+* The adjoint systems are transposed advection-diffusion: less diagonally dominant
+  than the forward ones, so verify with a residual check (the inner-product test
+  is the cheap version) rather than trusting that BiCGSTAB converged.
+* A single-cell source must be placed at the *global* cell index: compliance
+  cells are stored as a record index (0..n_record-1) and mapping that to the grid
+  by accident puts the source in the corner cell, which yields a plausible-looking
+  gradient of the wrong magnitude (~1e-3 instead of ~1e-3 in the right units).
+* Per-scenario tail sources must be written to that scenario's row block
+  (candidate, scenario), not to every scenario row; otherwise the RU weights are
+  applied M times.
+* finite-difference checks of this objective must use h <= 0.05 m3/d; the
+  difference quotient is the limiting error at h = 0.5.

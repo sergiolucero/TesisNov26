@@ -866,6 +866,140 @@ The lesson recorded in Section~\ref{sec:3d-level3} is therefore not that a zero
 start is wrong but that a single start is.
 
 
+\section{Can a better optimiser beat the search?}
+\label{sec:3d-optimiser}
+
+Every result in this chapter was produced derivative-free. The compass search pays
+one full SAA evaluation per candidate and a whole sweep per step size, which on
+the paper grid is 200--800 evaluations at 20\,s each. The natural question is
+whether the search is the wall because of the \emph{algorithm} or because of the
+\emph{problem}. Two attempts to replace it were made, both against the same
+archives, the same objective and the same held-out seeds.
+
+\subsection{A linear program over measured sensitivities}
+
+The first attempt keeps the simulator as a black box but stops treating it as
+opaque. One finite-difference perturbation of each well yields the sensitivity of
+the compliance trace to every rate, and the design then becomes a linear program
+
+\begin{equation}
+\begin{aligned}
+\min_{q,z,\eta,u}\quad & \frac{1}{M}\sum_m \Big[c_e T \sum_i q_i
+   + c_w \Delta t \sum_{t,i} C^{w}_{mti} q_i + J^{\text{res}}_m \Big]
+   + \Lambda \cdot \text{slack} \\
+\text{s.t.}\quad
+ & z_m \ge C_{0,m,t} + \sum_i s_{mti}\,(q_i - q_i^{0}) - c_{\text{reg}},
+   \qquad t \in \text{window},\\
+ & \eta + \frac{1}{\alpha M}\sum_m u_m \le \text{slack} - \text{margin},\\
+ & u_m \ge z_m - \eta,\quad u_m \ge 0,\quad
+   0 \le q_i \le q_{\max},\quad \textstyle\sum_i q_i \le Q_{\max},
+\end{aligned}
+\end{equation}
+
+where the CVaR term is the Rockafellar--Uryasev characterisation in its own
+\emph{slack} variable, so an over-constrained surrogate returns a least-violation
+point instead of \texttt{infeasible}. Pyomo solves this with HiGHS in
+milliseconds; the solve is then repeated, re-linearising at the accepted point
+inside a trust region, until the trust region collapses. On the quick grid this
+costs 24 simulator evaluations and lands within $3.4\%$ of a 200-evaluation
+compass run at identical held-out reliability ($0.9844$).
+
+On the paper grid it fails, and the way it fails is informative. Its first
+trust-region step---eight wells at $5$\,m$^3$/d, a $5$\,m$^3$/d move---
+was predicted compliant with zero slack and was in truth violating in $95\%$ of
+the training scenarios, with a CVaR of $+5.57$\,mg/L. The compliance response is
+therefore \emph{not separable} in the pumping pattern: four wells at
+$12.5$\,m$^3$/d pass, eight wells at $5$\,m$^3$/d ($37$ total) fail almost
+everywhere. A model built by perturbing one well at a time cannot see a
+difference that is carried by the cross terms.
+
+\subsection{An exact adjoint}
+
+The second attempt removes the surrogate entirely. The transport marches implicit
+Euler with a time-independent operator $A(q)C_k = \varsigma C_{k-1} + b_k$ whose
+dependence on the rates is affine: the upwind coefficients are linear in the
+velocity, the velocity is linear in the heads, and the heads are linear in $q$.
+Hence $\partial A/\partial q_i$ is one precomputed unit-rate advection stencil
+plus the well's sink weights, and one backward sweep with $A^{\!\top}$,
+
+\begin{equation}
+A^{\!\top}\lambda_k = \varsigma\,\lambda_{k+1} + S_k,
+\qquad
+\frac{\partial L}{\partial q_i} = \sum_k \lambda_k \cdot
+   \frac{\partial A}{\partial q_i} C_k ,
+\end{equation}
+
+delivers every gradient component for the price of a single extra forward run,
+\emph{independent of the number of wells}. Upwinding is only piecewise linear---the
+magnitude is linear, the choice of side is not---so the derivative freezes the
+upwind pattern at the operating point; building the stencil derivative from the
+well's own rate instead (ignoring the regional flow) mispredicts it by up to
+$75\%$ on exactly the cells where the two disagree in sign. The gradient agrees
+with central differences to $10^{-4}$ in the cost and $10^{-3}$ in the CVaR
+constraint, and the CVaR value itself reproduces the library convention to
+$10^{-9}$.
+
+With that gradient the design becomes a small nonlinear program---minimise the
+mean cost subject to $\mathrm{CVaR}_\alpha(G)\le 0$ and the capacity
+constraints---solved by SLSQP from three starting points. Table~\ref{tab:3d-optimiser}
+puts the two optimisers side by side on the quick grid.
+
+\begin{table}[htbp]
+\centering
+\caption{Two ways to spend simulator time on the quick grid ($20\times10\times5$,
+$n_{KL}=557$, six wells, $M_{\text{train}}=40$, $\alpha M=2$). Both designs are
+scored on the same 128 held-out log-conductivity fields.}
+\label{tab:3d-optimiser}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+method & forward runs & penalised $f$ & test $\bar J$ & test reliability \\
+\midrule
+compass, from zero          & 121 & 403\,424.0 & 403\,278.5 & 0.992 \\
+SLSQP with the adjoint      &  46 & 403\,548.9 & 403\,536.2 & 0.992 \\
+do nothing                  &   0 &         --- & 365\,139.4 & 0.641 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both methods find the \emph{same} design: one well carrying about
+$26$\,m$^3$/d of the cheap basin, identical test reliability
+($0.992$, Wilson $[0.957,0.999]$), costs $0.06\%$ apart. The compass needs 121
+evaluations to get there; SLSQP needs 46 gradients, each costing roughly three
+evaluations (the forward trace plus the time-stepped adjoint solves). On this
+grid the two are within a factor of two of each other in wall clock and the
+compass is slightly ahead.
+
+\subsection{What the wall actually is}
+
+Gradient information is available, exact and cheap, and it does not shorten the
+search. The reason is visible in both attempts: \emph{satisfying the tail
+constraint is the hard part}, not finding a descent direction. At the compass's
+operating point the CVaR is exactly binding, so a local model of it is valid only
+in a small neighbourhood; SLSQP spends most of its iterations re-establishing
+feasibility, and the linear program spends them re-linearising. The compass
+sidesteps this by evaluating whole designs and never trusting a local model---at
+the price of $2n_{\text{wells}}$ evaluations per sweep.
+
+The adjoint is nevertheless worth having, for a different job. It prices the
+decision: one gradient says what another cubic metre per day at a well buys, and
+it says it for one forward run instead of one run per candidate. Applied to the
+paper grid's four-well optimum, those marginals show that adding a
+$6.25$\,m$^3$/d step on any inactive well costs $2.27\times10^{4}$---essentially
+the pumping cost alone, with the treatment and tail terms barely responding. That
+is the same flatness that makes the search slow, stated quantitatively: the
+objective does not care how the pumping is split, only which well carries it.
+
+One route was not taken. IPOPT (available through the IDAES binaries) needs the
+objective and constraints as \emph{equations}, which for this problem means
+putting $4\,096$ cells $\times$ 100 steps $\times$ 40 scenarios of transport into
+the model---of order $10^{7}$ state variables---so the gradient has to come from
+the adjoint and the solver has to accept a black-box gradient. That is what SLSQP
+does here. The model-based route only becomes the right one if the transport
+equations are written into the NLP and solved with the adjoint supplying the
+Jacobian, which is a different program from this one.
+
 \section{What the plume movie shows}
 
 Each 3D run now also writes a movie of the same scenario untreated beside the

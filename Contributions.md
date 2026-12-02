@@ -199,6 +199,38 @@ float32 unpumped objective is $365\,005.12$ against the A100's float64
 $365\,000.00$ ($1.4\times10^{-5}$ relative), the noise floor that is invisible
 at the objective and decisive at a marginal reliability gate.
 
+### 2.6 A gradient does not shorten a search whose wall is the tail constraint
+
+The 3D results were all obtained derivative-free, so the obvious next move is to
+supply the derivative. It can be supplied exactly and cheaply: because the
+transport operator is time-independent and affine in the well rates, one backward
+sweep with its transpose yields every gradient component for about the cost of one
+extra forward run, *independent of the number of wells*. Verified against central
+differences to $10^{-4}$ in the cost and $10^{-3}$ in the CVaR constraint (the
+upwind pattern must be frozen at the operating point to get this right; building
+the stencil derivative from each well's own rate mispredicts it by up to 75%).
+
+It did not help. On the quick grid SLSQP with that exact gradient needs 46
+gradients (each ~3 evaluations) to reach $f=403\,549$, while the compass reaches
+$403\,424$ in 121 evaluations; both land in the same one-well basin with
+identical held-out reliability ($0.992$). A linear program over measured
+sensitivities, solved by Pyomo/HiGHS in milliseconds, is 8x cheaper per
+evaluation but 3.4% worse on the quick grid and fails outright on the paper grid
+(it predicted zero slack for a step that violated in 95% of scenarios, CVaR
+$+5.57$).
+
+The lesson generalises: **when the optimum sits on a binding tail constraint, the
+expensive part is feasibility, not descent.** Any method that linearises that
+constraint---LP surrogate, SQP step, adjoint-based second-order model---is only
+valid in a small neighbourhood and spends its iterations re-establishing it,
+whereas the derivative-free search never trusts a model and pays
+$2n_{\text{wells}}$ evaluations per sweep for that robustness. Where the adjoint
+*does* pay is pricing: one run gives the marginal cost of pumping at every well,
+which is what showed the objective to be flat in the split ($+2.27\times10^{4}$
+for a $6.25$ m$^3$/d step on any inactive well, essentially the pumping cost
+alone) and is exactly the information the search needs one run per candidate to
+approximate.
+
 ---
 
 ## 3. Where this points

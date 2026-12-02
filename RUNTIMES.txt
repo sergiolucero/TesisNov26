@@ -769,3 +769,42 @@ alpha*M=2 the CVaR is a two-scenario maximum, the worst case for a surrogate.
 Verdict: keep the compass; use the LP as a screening tool at small n_wells, or
 as a MIP that chooses *which* wells to install (--mip --fixed-cost), a decision
 the compass cannot express.  Full note: DOCS/pyomo_opt.txt.
+
+ADJOINT GRADIENTS, AND WHY THEY DID NOT SHORTEN THE SEARCH
+==========================================================
+SCRIPTS/adjoint3d.py (exact discrete adjoint), SCRIPTS/nlp3d.py (SLSQP driver),
+tests/test_adjoint3d.py (8 tests, 13 s).  Full note: DOCS/nlp3d.txt.
+
+The transport is implicit Euler with a time-independent operator A(q) C_k =
+st C_{k-1} + b_k, and A is AFFINE in the well rates (upwind coefficients linear in
+velocity -> heads -> q; the sink enters the diagonal linearly).  So dA/dq_i is one
+precomputed unit-rate advection stencil plus diag(w_i), and ONE backward sweep
+with A^T gives every gradient component for ~one extra forward run, independent
+of n_wells.  Freeze the upwind pattern at the operating point: building dA/dq from
+a well's own rate mispredicts the stencil by up to 75%.
+
+Verified (tests): <Ax,y> = <x,A^T y> to 1e-10; dA/dq vs FD(0.01) to 1e-8;
+d(mean cost)/dq vs central differences to <1e-4; d(CVaR)/dq to <1e-3; CVaR value
+matches the library to 1e-9.  FD checks need h <= 0.05 m3/d.
+
+quick grid (1000 cells, 6 wells, M=40/128):
+  compass from zero   121 evals  f 403 424.03  test J 403 278  rel 0.992 [0.957,0.999]
+  SLSQP + adjoint      46 grads  f 403 548.90  test J 403 536  rel 0.992 [0.957,0.999]
+  do nothing                    f     --       test J 365 139  rel 0.641
+Both find the same design (one well, ~26 m3/d); each gradient costs ~3 forward
+sims, so the two are within 2x in wall clock and the compass is slightly ahead.
+
+Interpretation: when the optimum sits on a binding chance constraint the expensive
+part is FEASIBILITY, not descent; every method that linearises CVaR (LP surrogate,
+SQP step) is valid only locally and spends its iterations restoring it, while the
+compass trusts no model and pays 2*n_wells evals per sweep.  The adjoint pays off
+as PRICING: one run gives the marginal cost at every well, which is what showed
+the objective flat in the split (+2.27e4 per 6.25 m3/d step on any inactive well,
+i.e. the pumping cost alone).
+
+IPOPT: available (pip install idaes-pse; idaes get-extensions ->
+%LOCALAPPDATA%\idaes\bin\ipopt.exe, Ipopt 3.13.2) beside pyomo 6.11.0 + highspy.
+Pyomo needs an AMPL .nl, i.e. the physics as equations: 4096 cells x 100 steps x
+M is ~1e7 state variables per scenario set, so the NLP route is not viable at
+these grids; SLSQP consumes the black-box adjoint gradient instead.  IPOPT/HiGHS
+are used where the model IS algebra (the LP/MIP in pyomo_opt.py).

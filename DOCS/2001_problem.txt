@@ -72,6 +72,15 @@ room to spare (tau_c falls 3650 -> 1424 d), no pumping violates by two orders of
 magnitude, and the optimizer's job is to find the cheap compliant design in
 between -- which is exactly the question the chapter is about.
 
+INTEGRATION CHECK AT SMOKE SCALE (12x6x3, 2-year history, 6/12 scenarios)
+---------------------------------------------------------------------------
+Same region, reduced grid, full run_torch pipeline: no-pump reliability 0.0 and
+the search returns q* = 187.5 m3/d over all 9 wells (near the 200 m3/d cap) with
+test reliability 1.000 and mean cleanup 2017 d.  So the expanded region is not a
+formality -- it converts the 2001 problem into one that needs almost the whole
+capacity budget, which is exactly the trade-off the level-3 run is meant to
+expose (and the reason its result is informative whichever way it goes).
+
 COST
 ----
 The compliance lattice adds 12 record cells: C_record is (nsteps, S, M, 12)

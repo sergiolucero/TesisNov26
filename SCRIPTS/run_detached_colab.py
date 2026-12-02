@@ -62,8 +62,15 @@ url = {url!r}
 commit = {commit!r}
 if not os.path.isdir(os.path.join(repo, ".git")):
     subprocess.run(["git", "clone", "--quiet", "--filter=blob:none", url, repo], check=True)
-subprocess.run(["git", "-C", repo, "fetch", "--quiet", "origin", commit], check=True)
+def _try(cmd):
+    return subprocess.run(cmd, check=False, capture_output=True).returncode
+if _try(["git", "-C", repo, "cat-file", "-e", commit + "^{commit}"]) != 0:
+    # GitHub refuses `fetch origin <sha>` for non-tip commits, so fall back to
+    # fetching every branch and checking out the commit from there.
+    if _try(["git", "-C", repo, "fetch", "--quiet", "origin", commit]) != 0:
+        subprocess.run(["git", "-C", repo, "fetch", "--quiet", "origin"], check=True)
 subprocess.run(["git", "-C", repo, "checkout", "--quiet", commit], check=True)
+subprocess.run(["git", "-C", repo, "rev-parse", "--short", "HEAD"], check=True)
 os.makedirs({outdir!r}, exist_ok=True)
 log = open(os.path.join({outdir!r}, "run.log"), "w", buffering=1)
 cmd = [sys.executable, "-u", os.path.join(repo, "full3D_colab_run.py")] + shlex.split({args!r})

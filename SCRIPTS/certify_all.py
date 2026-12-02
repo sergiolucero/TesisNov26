@@ -64,6 +64,10 @@ JOBS = [
     ("quick_4well",      "run_quick_numpy",         2048, 4),
     ("quick_1well",      "run_quick_torch",         2048, 4),
     ("full_4well",       "run_full",                2048, 4),
+    # 8,000 cells: the mid rung of the 3D ladder, and the one row of it whose
+    # policy file was lost, so it could not be certified at all.  The rerun
+    # reports 0.833 on 48 test scenarios; this measures the real number.
+    ("size_mid_2well",   "run_size_mid",            2048, 2),
     # M_train sweep: the same grid and wells, more training scenarios. Scored on
     # the SAME held-out seeds as the M=64/M=256 paper policies, so the basin
     # comparison is paired scenario by scenario.
@@ -152,6 +156,10 @@ def main() -> int:
                     help="concurrent shard processes (1 thread each)")
     ap.add_argument("--only", default="", help="comma list of job labels")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--remerge", action="store_true",
+                    help="rebuild the report from the shard files already "
+                         "on disk, without simulating (a partial --only run "
+                         "would otherwise replace the whole report)")
     ap.add_argument("--report", type=Path, default=OUT / "certification.json")
     args = ap.parse_args()
 
@@ -168,6 +176,17 @@ def main() -> int:
         print(f"[{label}] {m_test} scenarios in {shards} shards of {per} "
               f"(grid {run_dir})", flush=True)
         t0 = time.time()
+        if args.remerge:
+            files = sorted((OUT / "shards").glob(f"{label}_s*.json"))
+            if not files:
+                print(f"[{label}] no shards on disk", flush=True)
+                continue
+            merged = merge(label, files)
+            merged["wall_s"] = 0.0
+            summary.append(merged)
+            print(f"[{label}] remerged {merged['hits']}/{merged['n_scen']} "
+                  f"rel {merged['reliability']:.4f}", flush=True)
+            continue
         with ThreadPoolExecutor(max_workers=args.workers) as pool:
             recs = list(pool.map(
                 lambda i: _shard(label, run_dir, SEED0 + i * per, per, 1,
@@ -203,10 +222,9 @@ def main() -> int:
     payload = {"seed0": SEED0, "workers": args.workers,
                "wall_s": round(time.time() - t_all, 1),
                "results": {r["job"]: r for r in summary}}
-    merged_all = {**{k: v for k, v in prev.items() if k == "results"},
-                  **payload}
-    if prev.get("results") and summary:
-        merged_all["results"] = {**prev["results"], **payload["results"]}
+    merged_all = {"seed0": SEED0, "workers": args.workers,
+                  "wall_s": payload["wall_s"],
+                  "results": {**prev.get("results", {}), **payload["results"]}}
     args.report.write_text(json.dumps(merged_all, indent=1), encoding="utf-8")
     print(f"\nwrote {args.report}  ({payload['wall_s']}s total)", flush=True)
 

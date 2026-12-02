@@ -34,8 +34,17 @@ sys.path.insert(0, str(ROOT))
 import full3D_colab_run as f3  # noqa: E402
 
 
+def compliance_points(region, ly, z):
+    """Lattice of compliance points, or the single downstream point."""
+    if not region:
+        return [[185.0, 0.5 * ly, z]]
+    x0, x1, nx, y0, y1, ny = [float(v) for v in region]
+    xs = np.linspace(x0, x1, max(int(nx), 1))
+    ys = np.linspace(y0, y1, max(int(ny), 1))
+    return [[float(x), float(y), z] for x in xs for y in ys]
+
 def build_level3_like(nx, ny, nz, n_scen, history_years, dtype="float32",
-                      device="cpu", ly=100.0):
+                      device="cpu", ly=100.0, compliance_region=None):
     """Replicate the run_torch setup up to the train archive (few scenarios)."""
     cfg = {
         "nx": nx, "ny": ny, "nz": nz,
@@ -48,7 +57,7 @@ def build_level3_like(nx, ny, nz, n_scen, history_years, dtype="float32",
         "eps_well": 1.5, "z_screen_frac": 0.3,
         "source_xyz": [30.0, 0.5 * ly, 10.0], "source_q": 10.0, "source_c": 100.0,
         "source_days": 365.0, "history_years": history_years,
-        "compliance_xyz": [[185.0, 0.5 * ly, 10.0]],
+        "compliance_xyz": compliance_points(compliance_region, ly, 10.0),
         "obs_xyz": [[100.0, 0.5 * ly, 10.0]],
         "dt": 36.5, "nsteps": 100,
         "c_e": 1.0, "c_w": 1.0, "c_m": 1.0, "c_tau": 1.0, "c_fail": 10.0,
@@ -156,13 +165,21 @@ def main() -> int:
                     help="domain width in y (source/compliance re-centre on ly/2)")
     ap.add_argument("--qs", default="zero,q6,q12,q22",
                     help="comma list: zero|q6|q12|q22 or explicit q vectors")
+    ap.add_argument("--compliance-region", default="",
+                    help="x0,x1,nx,y0,y1,ny lattice over the plume footprint; "
+                         "empty keeps the single downstream point at x=185")
     ap.add_argument("--dtype", default="float32")
     ap.add_argument("--device", default="cpu")
     args = ap.parse_args()
 
+    region = None
+    if args.compliance_region.strip():
+        region = tuple(float(v) for v in
+                       args.compliance_region.replace(";", ",").split(","))
     grid, archive, cost, cfg = build_level3_like(
         args.nx, args.ny, args.nz, args.n_scen, args.history_years,
-        dtype=args.dtype, device=args.device, ly=args.ly)
+        dtype=args.dtype, device=args.device, ly=args.ly,
+        compliance_region=region)
     n = archive.n_wells
     q22 = 200.0 / n
     presets = {

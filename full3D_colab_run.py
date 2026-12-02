@@ -2534,6 +2534,12 @@ def run_slices1d(archive, cost, q_star, cfg, outdir):
 # ---------------------------------------------------------------------------
 # Smart sizing + resource detection
 # ---------------------------------------------------------------------------
+# 2001 problem: the plume has been spreading for five years before remediation
+# starts, so the single downstream point at x = 185 m never sees it.  Monitor a
+# lattice over the contaminated footprint instead -- [x0, x1, nx, y0, y1, ny] in
+# metres.  See DOCS/2001_problem.txt for the measured extent that fixes it.
+COMPLIANCE_2001 = (45.0, 100.0, 4, 10.0, 90.0, 3)
+
 PRESETS = {
     "smoke": dict(nx=12, ny=6, nz=3, nsteps=20, m_train=6, m_test=12,
                   max_evals=20, n_starts=1, n_wells=4),
@@ -2575,12 +2581,13 @@ PRESETS = {
     # historical contamination, not one that develops during the horizon.
     "paperGPU_2001": dict(nx=64, ny=32, nz=16, nsteps=100, m_train=64,
                           m_test=128, max_evals=400, n_starts=3, n_wells=9,
-                          history_years=5.0),
+                          history_years=5.0, compliance_region=COMPLIANCE_2001),
     "paperGPU_2001_level3": dict(nx=128, ny=64, nz=32, nsteps=100,
                                  m_train=64, m_test=128, max_evals=400,
                                  n_starts=3, n_wells=9, batch_chunk=2,
                                  n_kl_cap=16384, flow_chunk=8,
-                                 history_years=5.0),
+                                 history_years=5.0,
+                                 compliance_region=COMPLIANCE_2001),
     # 8,000 cells: 4.6x the "full" preset and 2x "paper" in cell count, at
     # dx = dy = 5 m, dz = 2 m.  Chosen because ell_x = ell_y = 20 m is then
     # resolved by 4 cells (it is 2.4 cells at "full"), and a 30 %-of-thickness
@@ -3349,6 +3356,24 @@ def _zip_results(outdir: Path):
 # ---------------------------------------------------------------------------
 # Config / CLI
 # ---------------------------------------------------------------------------
+def _compliance_points(p: dict, ly: float, z_mid: float) -> list:
+    """Compliance monitoring points for a preset.
+
+    Default is the single downstream point at ``compliance_x`` (185 m).  A
+    preset may instead give ``compliance_region = [x0, x1, nx, y0, y1, ny]``
+    to monitor a lattice over a footprint -- which is what the 2001 problem
+    needs, because a plume that has been spreading for years has no single
+    downstream point left to guard (see DOCS/2001_problem.txt).
+    """
+    reg = p.get("compliance_region")
+    if not reg:
+        return [[p.get("compliance_x", 185.0), 0.5 * ly, z_mid]]
+    x0, x1, nx, y0, y1, ny = [float(v) for v in reg]
+    xs = np.linspace(x0, x1, max(int(nx), 1))
+    ys = np.linspace(y0, y1, max(int(ny), 1))
+    return [[float(x), float(y), z_mid] for x in xs for y in ys]
+
+
 def build_config(preset: str, overrides: dict) -> dict:
     p = dict(PRESETS[preset])
     lx = p.get("lx", 200.0)
@@ -3375,7 +3400,7 @@ def build_config(preset: str, overrides: dict) -> dict:
         "source_q": 10.0, "source_c": 100.0,
         "source_days": 365.0,
         "history_years": p.get("history_years", 0.0),
-        "compliance_xyz": [[p.get("compliance_x", 185.0), 0.5 * ly, z_mid]],
+        "compliance_xyz": _compliance_points(p, ly, z_mid),
         "obs_xyz": [[p.get("obs_x", 100.0), 0.5 * ly, z_mid]],
         # time
         "dt": 36.5, "nsteps": p["nsteps"],

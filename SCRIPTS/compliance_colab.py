@@ -201,14 +201,15 @@ def run_job(card: str, job: dict) -> bool:
     """Run one compliance job through the detached driver, retry once on a
     provisioning/download failure.  Returns True if the zip is local."""
     cfg = f"out3d_colab/colab_{card}.json"
-    argv = [sys.executable, "-u", str(ROOT / "SCRIPTS" / "run_detached_colab.py"),
-            "--gpu", CARDS[card], "--dtype", job["dtype"],
-            "--budget", str(job["budget"]),
-            "--config", cfg, "--auth", "oauth2",
-            "--attempts", str(job["attempts"]),
-            "--max-wait", str(job["max_wait"]),
-            "--preset", job["preset"], "--n-starts", "3",
-            "--out", job["out"]]
+    argv_base = [sys.executable, "-u",
+                 str(ROOT / "SCRIPTS" / "run_detached_colab.py"),
+                 "--gpu", CARDS[card], "--dtype", job["dtype"],
+                 "--budget", str(job["budget"]),
+                 "--config", cfg, "--auth", "oauth2",
+                 "--attempts", str(job["attempts"]),
+                 "--max-wait", str(job["max_wait"]),
+                 "--preset", job["preset"], "--n-starts", "3",
+                 "--out", job["out"]]
     local_zip = ROOT / job["out"] / "colab3d_results.zip"
     label = f"{CARDS[card]} {job['preset']} {job['dtype']}"
     if local_zip.exists() and local_zip.stat().st_size > 0:
@@ -217,6 +218,7 @@ def run_job(card: str, job: dict) -> bool:
     say(f"[TESIS] c2001 {label}: launching "
         f"(budget {job['budget']:.0f} min, 3 starts)")
     for attempt in (1, 2):
+        argv = list(argv_base)  # never mutate across attempts
         if not local_zip.exists() and remote_job_alive(card, job["out"]):
             argv += ["--attach"]
             log("remote job already alive; collecting with --attach")

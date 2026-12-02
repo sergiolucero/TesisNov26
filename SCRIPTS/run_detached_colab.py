@@ -261,9 +261,21 @@ def main() -> int:
     remote_zip = f"content/tesis_repo/{outdir}/colab3d_results.zip"
     local_zip = local_out / "colab3d_results.zip"
     print(f"[detached] downloading {remote_zip}", flush=True)
-    dl = _colab(base + ["download", remote_zip, str(local_zip)], timeout=600)
-    if dl.returncode != 0 or not local_zip.exists():
-        print(f"[detached] download failed: {(dl.stderr or dl.stdout).strip()[:300]}",
+    dl = None
+    for attempt in range(1, 6):
+        try:
+            dl = _colab(base + ["download", remote_zip, str(local_zip)],
+                        timeout=900)
+        except subprocess.TimeoutExpired:
+            dl = None
+        ok = dl is not None and dl.returncode == 0 and local_zip.exists()
+        if ok:
+            break
+        msg = "timed out" if dl is None else (dl.stderr or dl.stdout).strip()[:200]
+        print(f"[detached] download attempt {attempt}/5 failed: {msg}", flush=True)
+        time.sleep(30 * attempt)
+    if dl is None or dl.returncode != 0 or not local_zip.exists():
+        print("[detached] download gave up; the zip may still be on the VM",
               flush=True)
         return 1
     if local_zip.stat().st_size == 0:

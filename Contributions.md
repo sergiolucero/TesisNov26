@@ -316,11 +316,16 @@ approximate.
   was the only start, is the one that finds the good basin here in twelve
   iterations — a single start is the mistake, not a zero start.
 
-- **An artifact that cannot be re-scored is uncertified, not established.** The
-  8000-cell `size_mid` failure (0.875 on 48 test scenarios) has no surviving
-  policy file, so it cannot go through the 2048-scenario test that moved three of
-  the four coarse-grid figures. Its nested-ladder evidence stands, but the claim
-  it supports is weaker than the one it was written as.
+- **An artifact that cannot be re-scored is uncertified, not established — and
+  re-running is cheap.** The 8000-cell `size_mid` failure reported 0.875 on 48
+  test scenarios and its policy file died with its VM, so it could not go through
+  the 2048-scenario test that moved three of the four coarse-grid figures. The
+  fix was not a caveat but a rerun: 70 minutes of one T4, 400 evaluations, then
+  two parallel CPU shards for 22 minutes. The new policy measures **0.9204**
+  (1885/2048, Wilson [0.9079, 0.9314]) — nine points above its own 48-scenario
+  reading, and the *upper* bound is still below 0.94. It is the one row of the 3D
+  ladder whose gate is rejected with confidence, which is a stronger claim than
+  the original "fails" ever was.
 
 - **Two dtypes, one answer.** The same policies scored on float32 (T4) and float64
   (A100) agree within sampling noise on all five, with relative differences in mean

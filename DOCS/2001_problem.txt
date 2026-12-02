@@ -1,0 +1,89 @@
+THE 2001 PROBLEM: REMEDIATING A PLUME THAT ALREADY EXISTS
+=========================================================
+(2026-12-01/02)  full3D_colab_run.py: history_years, COMPLIANCE_2001,
+_compliance_points;  SCRIPTS/probe_2001.py;  SCRIPTS/_probe_extent.py
+
+WHAT IT IS
+----------
+"2001" is a codename for the scenario "let a contaminant expand for years, then
+try to remove it" -- the expansion snapshot defines remediation t = 0.  It is the
+2025-11 directive to replace the point-source-driven plume of the earlier
+chapters with an initial field.
+
+Formulation, as implemented:
+
+  * spin-up: the source leaks for its usual year (source_days = 365), the wells
+    do not pump, and the transport runs for history_years = 5 y (50 steps at
+    dt = 36.5 d) in total.  The source is removed at t = 0.
+  * remediation: the well design q acts on the resulting field for the usual
+    horizon (nsteps = 100, T = 3650 d) and is judged by the unchanged objective
+    and gates.
+  * the mask [0.8T, T] is still the compliance window, so the question is
+    whether the plume is cleaned by the end, not whether it is disturbed.
+
+Two code paths implement exactly this: the numpy path (ScenarioProblem3D.c0, a
+per-scenario q = 0 spin-up in Archive3D._build, evaluate() passing c_init with
+the source off) and the torch path (transport_batch3d(c_init=...), a batched
+spin-up that becomes TorchArchive3D.C0 with source_rate zeroed).  The mass
+ledger closes: total[0] is the spin-up mass (measured 1.95e-4 relative error at
+level3).
+
+WHY THE ORIGINAL GEOMETRY IS VACUOUS AT LEVEL3
+----------------------------------------------
+The single compliance point sits at x = 185 m, 145 m downstream of the source at
+x = 30 m, and in the point-source formulation that is where the plume arrives.
+With a five-year head start it arrives much earlier and, by the compliance
+window, has already left.  SCRIPTS/_probe_extent.py measures the un-pumped
+window peak C(x) on the level3 grid (128x64x32, n_kl = 7784, 1 scenario):
+
+    x [m]  max C over the window (any y,z)      x [m]   max C
+     12.5   7.5e-4                              68.8    20.1
+     25.0   9.4e-3                              75.0    61.3
+     37.5   8.3e-2                              81.2   181.4
+     50.0   0.68                                87.5   472.2   <- peak
+     56.2   1.88                                93.8     8.2
+     62.5   5.80                               100.0   1.1e-7
+                                              112.5+  0.0
+
+so the plume occupies x = 48-94 m during the window and the concentration at
+x = 185 m is exactly zero -- at t = 0 as well.  The problem as originally posed
+has no feasible set to speak of: q = 0 satisfies the constraint, so the optimizer
+returns the do-nothing policy for the right answer to the wrong question.  This
+is the same failure family as the level-3 zero-start degeneracy, but its cause is
+geometry, not search.
+
+THE FIX: A COMPLIANCE REGION OVER THE FOOTPRINT
+-----------------------------------------------
+COMPLIANCE_2001 = (45.0, 100.0, 4, 10.0, 90.0, 3) means a 4 x 3 lattice over
+x in [45, 100] m and y in [10, 90] m, i.e. monitors the contaminated footprint
+measured above rather than one downstream point.  build_config reads
+`compliance_region = [x0, x1, nx, y0, y1, ny]` (any preset may use it; the
+default is unchanged, so every earlier run is bit-identical).
+
+Feasibility probe at level3 (2 scenarios, float32, local CPU, ~110 s per
+evaluation):
+
+    policy                          mean J    pump      treat    G per scen          rel
+    q = 0                        368 663.9        0          0    [91.10, 31.38]     0.000
+    q = 12.5 on all 9 wells      777 047.4  410 625    358 136    [-0.973, -0.964]   1.000
+
+So the expanded problem is non-vacuous and feasible: full pumping complies with
+room to spare (tau_c falls 3650 -> 1424 d), no pumping violates by two orders of
+magnitude, and the optimizer's job is to find the cheap compliant design in
+between -- which is exactly the question the chapter is about.
+
+COST
+----
+The compliance lattice adds 12 record cells: C_record is (nsteps, S, M, 12)
+instead of (nsteps, S, M, 1), i.e. a few megabytes.  The spin-up is the real
+cost: 50 extra transport steps at q = 0, measured at 114-247 s at level3 on this
+CPU (float32, 5 design scenarios).
+
+BEFORE RE-RUNNING
+-----------------
+* A GPU launch must pass --n-starts >= 3 (see the level-3 lesson: a single zero
+  start certifies do-nothing).
+* np.clip on the source steps means history_years = 0 reproduces the old problem
+  exactly; the smoke baseline still returns the documented q* = 0.
+* The registry of runs that used the old single-point compliance is not
+  comparable to these on the reliability gate: different problem, different gate.

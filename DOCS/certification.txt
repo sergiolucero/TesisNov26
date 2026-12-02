@@ -48,8 +48,23 @@ quick (torch)       20x10x5           1 well,  17.97         24     0.9583    0.
 full and quick(NumPy) now STRADDLE 0.94.  The coarse grids are clustered at
 0.945-0.951: the marginal end of the ladder, not the safe end.
 smoke fails 1 of 2048 scenarios -- a q*=0 policy does violate the limit somewhere.
-size_mid (8000 cells, reported 0.875 on 48): no surviving policy file, so it
-cannot be re-scored.  Status: uncertified.
+size_mid (8000 cells): the original run's policy file was lost with its VM, so it
+could not be re-scored at all.  The preset was RE-RUN (T4 float32, 70-min budget,
+400 evaluations, two starts, calibration 1.168 s/eval so no clamp) and the new
+policy was certified locally (--workers 2, 1339 s):
+
+rebuild  40x20x10, 6 wells   q* = [0,0,0,34.06,0.39,0]  sum 34.45  M_test 48
+  reported 0.833 (40/48)  ->  measured 0.9204 (1885/2048)  Wilson [0.9079,0.9314]
+
+This is the FIRST row whose gate is REJECTED with confidence: the Wilson upper
+bound (0.9314) lies below 0.94, so the failure is not small-sample luck.  It is
+also the fourth instance of the same measurement error: on 48 scenarios this
+policy reads 0.833, on the earlier lost run 0.875, on 128 fresh draws 0.930 --
+an instrument whose half-width is twice the margin being tested.
+
+Rebuild the small-grid table from the shards at any time with
+`python SCRIPTS/certify_all.py --remerge` (a partial `--only` run used to replace
+the whole report; it now merges instead, and --remerge does not simulate).
 
 WHICH BASIN DOES A LARGE SAMPLE PREFER?
 ================================================================================================

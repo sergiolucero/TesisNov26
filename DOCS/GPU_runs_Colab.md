@@ -289,6 +289,7 @@ The two are visually identical to float64 tolerance (objective agreement was
 | quick | **torch T4** | 20×10×5 | 8 s | ≈ 3.92e5 | 17.97 (1 well) | 0.958 |
 | full | numpy | 24×12×6 | 879 s | 511 576 | 12.89 / 12.74 / 11.87 / 12.5 | 0.979 |
 | paper | numpy | 32×16×8 | 1188 s | 547 606 | 12.5 ×4 | 0.969 |
+| size\_mid | **torch T4** (rerun) | 40×20×10 | 210 s | 491 143 | 34.06 / 0.39 (2 wells) | 0.833 on 48 → **0.9204 certified** (gate **fails**, upper Wilson 0.9314) |
 | **paperGPU** | **torch T4** | 64×32×16 | 4305 s | 493 551 | 0.59 / 34.57 (2 wells) | 0.961 |
 | paperGPU\_level2 | torch T4 | 96×48×24 | --- | --- | interrupted (connection loss at calibration) | --- |
 | paperGPU\_big | torch T4 f32 | 64×128×16 (ly=400 m) | 6445 s | 1 098 284 | 9 wells, 200.0 m3/d (**at cap**) | **0.070** (gate **fails**) |

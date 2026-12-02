@@ -116,7 +116,7 @@ head constraint as the 2D runs.
     smoke & $12\cdot6\cdot3=216$ & 164 & 6 / 12 & 4 & degenerate, $\mathbf{q}^*=\mathbf{0}$ \\
     full & $24\cdot12\cdot6=1728$ & 819 & 24 / 48 & 6 & $0.979\to0.949$ (Sec.~\ref{sec:3d-small-cert}) \\
     paper & $32\cdot16\cdot8=4096$ & 1419 & 64 / 128 & 9 & $0.969$ (4 active wells) \\
-    size\_mid & $40\cdot20\cdot10=8000$ & 2062 & 24 / 48 & 6 & $0.875$ --- \emph{fails} \\
+    size\_mid & $40\cdot20\cdot10=8000$ & 2062 & 24 / 48 & 6 & $0.833\to0.920$: \emph{certified fail} \\
     paperGPU & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.961$ (1 dominant well) \\
     paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
     paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
@@ -213,7 +213,7 @@ the policy, the test objective ($547\,665.31$), the reliability ($0.96875$) and
 the mass-ledger error ($9.7\times10^{-15}$) are identical on all three, and the
 first-start objective reproduces the partial Colab run to five figures.
 
-\section{Eight thousand cells, and the search that breaks}
+\section{Eight thousand cells: the row the gate rejects}
 \label{sec:3d-wall}
 
 The paper preset is small enough that the derivative-free search finishes. The
@@ -225,27 +225,37 @@ four cells instead of three, and a $30\%$ screen spans three layers instead of
 1.8, so the vertical structure of a partially penetrating well is finally
 representable.
 
-The run completes and it produces a policy that fails its own gate:
+The run completes at full budget --- a $70$-minute wall, a calibration of
+$1.168$\,s per evaluation and no clamp, so all $400$ evaluations were spent ---
+and it produces a policy the gate rejects:
 
 \begin{itemize}
-  \item $\mathbf{q}^* = [3.125,\,0,\,1.5625,\,12.5,\,12.5,\,12.5]$\,m$^3$/d
-    ($42.19$ total, five of six wells active);
-  \item train $J=519\,263$ with reliability $0.958$ and
-    $\mathrm{CVaR}_{5\%}(G)=+0.036$; test $J=519\,493$ with reliability
-    $\mathbf{0.875}$, $\mathrm{CVaR}_{5\%}(G)=+0.533$, mean cleanup $456$\,d;
+  \item $\mathbf{q}^* = [0,\,0,\,0,\,34.06,\,0.39,\,0]$\,m$^3$/d ($34.45$
+    total, two of six wells active): the search prefers the \emph{cheap} basin,
+    one well carrying almost everything;
+  \item train $J=491\,143$ with reliability $0.958$; the test draw gives
+    reliability $\mathbf{0.833}$ ($40/48$) and mean cleanup $608$\,d;
   \item five of six gates pass; \texttt{test\_reliability} $\ge 0.94$ does not;
   \item mass balance exact to float precision, and the per-scenario evaluation
-    cost rises from $0.29$\,s at $4096$ cells to $1.06$\,s at $8000$ cells ---
-    $3.6\times$ for $1.95\times$ the cells, i.e.\ $t\propto n^{1.9}$, the
+    cost rises from $0.29$\,s at $4096$ cells to $1.17$\,s at $8000$ cells ---
+    $4\times$ for $1.95\times$ the cells, i.e.\ $t\propto n^{1.9}$, the
     sparse-LU fill-in one expects when the half-bandwidth is $n_x n_y$.
 \end{itemize}
 
-An independent draw of $128$ fresh scenarios, through the 3D verifier
-(\texttt{check\_tail3d.py}), gives $9/128 = 0.930$ with Wilson
-$[0.872,\,0.963]$: \emph{inconclusive}, with the point estimate below the gate.
-The nested ladder is flat --- $1/16$, $1/24$, $3/40$, $4/64$, $7/100$, $9/128$ ---
-so the policy is not an artifact of one draw. It genuinely violates about $7\%$
-of scenarios.
+Forty-eight test scenarios cannot settle that question, and this row is where it
+matters most. Re-scoring the saved policy on $2048$ held-out fields
+(Section~\ref{sec:3d-certify}) gives
+\[
+  \frac{1885}{2048} = 0.9204, \qquad \text{Wilson } 95\%\ [0.9079,\,0.9314],
+\]
+so the failure is not one small sample's bad luck in the usual direction: the
+\emph{upper} bound sits below $0.94$. This is the one row of the 3D ladder whose
+gate is rejected with confidence. The $0.833$ was pessimistic by nine points;
+an earlier run of the same preset reported $0.875$ on its own draw and $0.930$ on
+$128$ fresh ones, but its policy file was lost with the machine, so neither
+number can be inspected any more. Three independent estimates of a policy near
+$0.92$ --- $0.833$, $0.875$, $0.930$ --- are what a $48$-scenario test set
+produces: a $\pm5$-point instrument aimed at a two-point margin.
 
 The mechanism is the one Chapter~\ref{chap:results_2d} already identified, and
 it is worth stating in the general form because it is dimension-independent. The
@@ -258,16 +268,25 @@ $0.875$ on the run's own test draw and $0.930$ on fresh draws, against a target
 of $0.95$. The 2D M$=16$ policy failed the same way ($0.912$ against $1.000$
 in-sample); what is new here is only the price of discovering it.
 
-The other half of the failure is the budget, and this is the part with
-consequences for the rest of the thesis. The run was given $90$ minutes, which
-the calibration turned into $107$ evaluations per start: eight compass sweeps
-per start, with the step size never halving. The compass never entered
-its refinement phase. A converged search at this geometry needs
-$M_{\text{train}}\approx100$, which at $1.06$\,s per scenario is about
-$105$\,s per evaluation, so $300$ evaluations per start is $8$--$9$\,h per
-start and nearly $18$\,h for two. That is the honest price of a certified
-mid-size 3D policy on one CPU, and it is the first time in this thesis that the
-search, rather than the forward solve, is the binding constraint.
+The other half of the earlier reading of this row --- that the search ran out of
+budget --- does not survive the rerun. This time the search had its full $400$
+evaluations and $27$ refinement sweeps from two starts, with no clamp, and it
+still converged to the cheap two-well design and missed the gate by two points.
+What remains is the mechanism, and it is dimension-independent: the CVaR tail at
+level $\alpha$ is priced from $\alpha M_{\text{train}}$ draws, which at
+$M_{\text{train}}=24$ and $\alpha=0.05$ is $\mathbf{1.2}$ draws. The optimizer
+therefore prices the violation it is buying from approximately one scenario, and
+any scenario slightly worse than that one is free. The consequence is a policy
+that is optimal for its sample and unsafe for the aquifer --- here $0.833$ on the
+run's own test draw and $0.920$ measured on $2048$ fields, against a target of
+$0.94$. The 2D $M=16$ policy failed the same way ($0.912$ against $1.000$
+in-sample); what is new here is only the price of discovering it.
+
+What a converged search at this geometry \emph{would} cost is still worth
+recording, because it is the first place in this thesis where the search rather
+than the forward solve is the binding constraint. $M_{\text{train}}\approx100$ at
+$1.06$\,s per scenario is about $105$\,s per evaluation, so $300$ evaluations per
+start is $8$--$9$\,h per start and nearly $18$\,h for two on one CPU.
 
 One thing the comparison with the paper preset must \emph{not} be read as: a
 resolution study. The two runs use different Karhunen--Lo\`eve bases ($1419$ vs
@@ -723,6 +742,7 @@ Table~\ref{tab:3d-small-cert} re-scores them.
     \midrule
     \texttt{smoke} & $\mathbf{q}^\ast=\mathbf{0}$ & $12$ & $1.000$ & $0.9995$ & $[0.9972,\,0.9999]$ \\
     \texttt{full} & 4 wells, $50$\,m$^3$/d & $48$ & $0.979$ & $0.9487$ & $[0.9383,\,0.9575]$ \\
+    \texttt{size\_mid} & 2 wells, $34.4$\,m$^3$/d & $48$ & $0.833$ & $0.9204$ & $[0.9079,\,0.9314]$ \\
     \texttt{quick} (NumPy) & 3 wells, $23.4$ & $24$ & $0.958$ & $0.9453$ & $[0.9346,\,0.9544]$ \\
     \texttt{quick} (torch) & 1 well, $18.0$ & $24$ & $0.958$ & $0.9512$ & $[0.9410,\,0.9597]$ \\
     \bottomrule

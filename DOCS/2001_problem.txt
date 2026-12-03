@@ -96,3 +96,81 @@ BEFORE RE-RUNNING
   exactly; the smoke baseline still returns the documented q* = 0.
 * The registry of runs that used the old single-point compliance is not
   comparable to these on the reliability gate: different problem, different gate.
+
+THE LEVEL-3 JOB: SIX ATTEMPTS, NO ARTIFACTS (closed 2026-12-03)
+---------------------------------------------------------------
+The paperGPU twin (64x32x16, the same 5-year history and the same 12-point
+COMPLIANCE_2001 lattice) completed on BOTH cards and is the published 2001
+result:
+
+    A100 float64  f* = 649731.2   q* sum 76.17 m3/d, 4 active
+    T4   float32  f* = 651202.2   q* sum 76.17 m3/d, 3 active
+    train reliability 0.96875, test reliability 0.8984 (115/128) on both,
+    no_pump_reliability 0.1016, mean cleanup 2300 d.
+
+The two cards agree to five figures, so the result does not depend on dtype.
+What never finished is the level-3 twin (128x64x32 = 262,144 cells, batch_chunk
+2, flow_chunk 8, n_kl 7784).  Six launches were made; none produced a single
+artifact.  The record, because the failures are the interesting part:
+
+    when (local)      how it died
+    ----------------  -------------------------------------------------------
+    12-02 ~05:30      both level3 sessions (T4 and A100) reclaimed by the
+                      backend mid-run; no log survived
+    12-02 07:35       orchestrator attempt 1 (VM 10:42), attached 08:05,
+                      rc=1 with no zip
+    12-02 09:47       orchestrator relaunch (VM 12:49), rc=1 10:36, retried
+    12-02 10:41       orchestrator attempt 2 (VM 13:42), rc=1 15:32, gave up
+    12-02 16:00       this session: streaming "Connection was lost" -> VM
+                      reclaimed, driver wrote a urllib3 traceback
+    12-02 20:41       relaunched; ran into multi-start 3/3, then the driver
+                      counted 8 consecutive 300 s poll TIMEOUTS as fatal and
+                      abandoned a live job (fixed afterwards: timeouts are no
+                      longer fatal, and the VM job now runs single-threaded so
+                      the kernel can answer poll cells)
+    12-03 14:11       relaunched on the fixed driver; reached "archives ready:
+                      64 train / 128 test in 341.9 s" (14:17), answered the
+                      first poll with a timeout, and the session was simply
+                      GONE on the next one -- purged server-side, 5 download
+                      attempts all "No active sessions found".
+
+Three distinct mechanisms, in order of appearance: (1) the long streaming
+`colab run` connection dropping, which releases the VM; (2) our own collector
+declaring a busy kernel dead; (3) the Colab backend reclaiming a session that
+was polling normally and single-threaded.  (1) and (2) are now fixed in
+run_detached_colab.py; (3) is outside our control.  A T4 has 2 vCPUs and the
+level-3 spin-up plus 100-step transports saturate them for ~6 minutes at a
+time, which is very likely what the free tier reacts to.
+
+What the streamed logs did establish before each loss (numbers are from the
+stream, not from an artifact, and the last log file has since been overwritten
+by the next attempt's):
+
+    * setup is expensive but not the wall: design spin-up 7.2 s, train 84.9 s,
+      test 179.7 s, archives ready 341.9 s in total;
+    * the 12-point lattice makes the level-3 problem non-vacuous where the
+      single x=185 m point was not: the zero start reported G of order
+      150 mg/L (penalty terms 2.39e10 -> 3.62e9 as it opened wells);
+    * a capacity start reached f = 1.069e6 at 175 m3/d with all nine wells
+      active, i.e. the same "pumping at capacity still violates" regime the
+      paperGPU twin shows;
+    * the budget clamp is optimistic under load: calibration 84.885 s/eval
+      clamped 400 -> 49 evals per start, but sweeps actually ran at ~116 s
+      (start 1) and ~152 s (start 2) per eval, so a 210-minute budget overruns
+      by ~1.5x.
+
+Cost: roughly 12-14 GPU-hours across the attempts, all of it on T4 free tier,
+none of it recovered.  Retrying is a bad trade: the same qualitative answer is
+already measured at paperGPU scale on two cards, and the marginal information
+at 262k cells is "does the level-3 lattice change the basin", which one
+successful start of the zero-start kind would answer but which six attempts at
+~1.5 h of setup each have not.
+
+If it is ever attempted again, in this order:
+1. Split the work per start: three separate launches of --n-starts 1 with an
+   explicit nonzero q0 (a single zero start certifies do-nothing), so a loss
+   costs ~70 min instead of ~4 h.
+2. Keep the single-threaded launch (ee6fca6) and give the VM a duty cycle:
+   the job's own thread cap keeps a core free for the poll cell.
+3. Trust only the driver's "zipped ->" line plus a downloaded zip; treat any
+   f value seen in a stream as a note, never as a result.

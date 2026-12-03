@@ -870,6 +870,26 @@ server"); jobs write results only at the end, so they were relaunched from
 scratch.  The orchestrator now rebuilds its argv per attempt and attaches
 (--attach) instead of relaunching when the remote job is alive.
 
+THE LEVEL-3 2001 TWIN WAS ABANDONED (2026-12-03, six attempts, no artifacts)
+The paperGPU twin above is the 2001 result: dtype-invariant across T4 f32 and
+A100 f64 to five figures, test reliability 0.8984 on both, gate not cleared.
+The level-3 twin never produced an artifact in six launches.  Three distinct
+mechanisms, in order of appearance: (1) the long streaming `colab run`
+connection dropping (releases the VM); (2) our own collector counting 8
+consecutive 300 s poll timeouts as fatal and abandoning a live job -- fixed,
+timeouts are transient now, and the VM job runs single-threaded so the kernel
+answers poll cells at all; (3) the Colab backend reclaiming a session that was
+polling normally, which is outside our control on a 2-vCPU T4 doing ~6-minute
+transport bursts.  Last attempt: archives ready in 341.9 s, one poll timed out,
+the next reported the session gone, five download attempts all "No active
+sessions found".  ~12-14 GPU-hours, none recovered.  What the streamed logs did
+show: the 12-point lattice makes level 3 non-vacuous (zero start G ~ 150 mg/L),
+and a capacity start reached f = 1.07e6 at 175 m3/d with all nine wells active
+-- the same "capacity still violates" regime as the paperGPU twin.  Full record
+and the retry checklist: DOCS/2001_problem.txt.  Do not retry as one 3-start
+launch: split per start so a loss costs ~70 min, not ~4 h.
+
+
 LEVEL-3 POLICY WITHDRAWN: A COMPLIANCE RECORD THAT READS ZERO
 =============================================================
 The level-3 job (128x64x32 = 262 144 cells, 9 wells) was re-run with

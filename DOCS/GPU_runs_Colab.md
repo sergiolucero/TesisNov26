@@ -460,3 +460,54 @@ multiprocessing pool fails on the VM with `BrokenProcessPool` because the kernel
 has no importable `__main__`, so sharding is done across jobs and cards; and a
 Windows-style `--out` path becomes one oddly named directory on Linux.
 
+
+## 10. The 2001 problem on GPUs: two twins, one abandoned (2026-12-03)
+
+The "2001 problem" replaces the point-source plume with a plume that has already
+spread: a 5-year unpumped history defines remediation t = 0
+(`history_years` in `build_config`), the source is then removed, and the
+compliance constraint is measured over a 4x3 lattice covering the measured
+plume footprint (`COMPLIANCE_2001 = (45, 100, 4, 10, 90, 3)`) because the single
+x = 185 m point is never violated at fine resolution. Full description:
+`DOCS/2001_problem.txt`.
+
+| run | grid | card | f* | q* (m3/d) | test rel |
+| :--- | :--- | :--- | ---: | :--- | ---: |
+| `paperGPU_2001` | 64x32x16 | A100 f64 | 649 731 | 76.17, 4 active | 0.8984 |
+| `paperGPU_2001` | 64x32x16 | T4 f32 | 651 202 | 76.17, 3 active | 0.8984 |
+| `paperGPU_2001_level3` | 128x64x32 | T4 f32 | — | — | abandoned |
+
+Both twins pin at least one well at the 50 m3/d cap, need ~76 of the 200 m3/d
+capacity budget, convert the no-pump 0.10 into 0.898 test reliability, and still
+miss the 0.94 gate — identically on the two cards, to five figures. So dtype is
+not the story here; the policy is.
+
+The level-3 twin is a **documented infrastructure failure**, not a result. Six
+launches, zero artifacts, ~12-14 GPU-hours, three distinct mechanisms:
+
+1. the long streaming `colab run` connection dropping, which releases the VM
+   (fixed by `run_detached_colab.py`: launch detached, poll separately);
+2. our own collector treating 8 consecutive 300 s poll timeouts as fatal and
+   abandoning a live job (fixed: timeouts are transient; the VM job also runs
+   single-threaded so the kernel can answer at all);
+3. the backend reclaiming a session that was polling normally — outside our
+   control on a 2-vCPU T4 whose spin-up and 100-step transports saturate both
+   cores in ~6-minute bursts.
+
+The last attempt reached `archives ready: 64 train / 128 test in 341.9 s`
+(14:17 local), timed out on one poll, and found the session purged on the next;
+all five `colab download` retries answered `No active sessions found`.
+
+What the streamed logs still established about level 3: the 12-point lattice
+makes it non-vacuous where the single point was not (zero start reports G of
+order 150 mg/L), and a capacity start reached f = 1.07e6 at 175 m3/d with all
+nine wells active — the same "capacity still violates" regime as the paperGPU
+twin. What they did *not* establish is anything about the level-3 basin, which
+is why the run is withdrawn rather than reported.
+
+Retry rules, if it is ever attempted again: split per start
+(`--n-starts 1` with an explicit nonzero `q0`) so a loss costs ~70 min rather
+than ~4 h; keep the single-threaded launch; and treat only a downloaded zip as a
+result — a streamed `f` value is a note. Also expect the budget clamp to be
+optimistic: calibration said 84.9 s/eval (400 -> 49 evals per start) while
+sweeps actually ran at 116-152 s/eval once wells were active.

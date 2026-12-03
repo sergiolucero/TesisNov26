@@ -250,9 +250,87 @@ class Step:
 # ---------------------------------------------------------------------------
 # the objectives, differentiated
 # ---------------------------------------------------------------------------
+def _slice_archive(archive, m0: int, m1: int):
+    """A view of ``archive`` restricted to scenarios ``m0:m1``.
+
+    ``Step`` reads only ``grid``, ``aquifer``, ``fwd``, ``device``, ``dtype``,
+    ``compliance_cells``, ``mass_weight``, ``source_idx``, ``source_rate``,
+    ``C0``, ``flow`` and ``resp``.  Only ``resp`` (scenario axis on ``h0`` and
+    ``hw``), ``C0`` and a per-scenario ``source_rate`` carry that axis, so
+    slicing those three is enough: the transport, the stencils and the Krylov
+    solver are reused unchanged and there is no second physics path to keep in
+    sync.  This is what makes a 4096-cell problem fit in a few hundred megabytes
+    instead of several gigabytes.
+    """
+    from types import SimpleNamespace
+
+    resp, flow = archive.resp, archive.flow
+    lo, hi = int(m0), int(m1)
+
+    class _Resp:
+        h0 = resp.h0[lo:hi]
+        hw = resp.hw[lo:hi]
+        weights = resp.weights
+
+        @staticmethod
+        def head(q):
+            q = q.to(dtype=_Resp.h0.dtype, device=_Resp.h0.device)
+            if q.dim() == 1:
+                return _Resp.h0 + torch.einsum("i,min->mn", q, _Resp.hw)
+            return _Resp.h0.unsqueeze(0) + torch.einsum("si,min->smn", q, _Resp.hw)
+
+    class _Flow:
+        """A slice of the flow model: same class method, per-scenario K sliced.
+
+        ``FlowModelTorch3D.velocity`` reads only ``grid``, ``M``, ``phi``,
+        ``Kh``, ``Kz``, ``_h_left`` and ``_h_right``, so binding the real method
+        to these attributes reuses the physics instead of copying it (and the
+        original object's ``M`` check is satisfied, because this view's ``M``
+        is the chunk's).
+        """
+
+        grid = flow.grid
+        M = hi - lo
+        phi = flow.phi
+        Kh = flow.Kh[lo:hi]
+        Kz = flow.Kz[lo:hi]
+
+        def _boundary(value):       # (M,1,1) per scenario, or a scalar
+            if torch.is_tensor(value) and value.dim() >= 1 \
+                    and value.shape[0] == flow.M:
+                return value[lo:hi]
+            return value
+
+        _h_left = _boundary(flow._h_left)
+        _h_right = _boundary(flow._h_right)
+        device = flow.device
+        dtype = flow.dtype
+
+        @staticmethod
+        def velocity(field):
+            return type(flow).velocity(_Flow, field)
+
+    c0 = getattr(archive, "C0", None)
+    if torch.is_tensor(c0) and c0.dim() >= 2 and c0.shape[0] == flow.M:
+        c0 = c0[lo:hi]
+
+    rate = getattr(archive, "source_rate", None)
+    if torch.is_tensor(rate) and rate.numel() > 1:
+        rate = rate[lo:hi]
+
+    return SimpleNamespace(
+        grid=archive.grid, aquifer=archive.aquifer, fwd=archive.fwd,
+        device=archive.device, dtype=archive.dtype,
+        compliance_cells=archive.compliance_cells,
+        mass_weight=archive.mass_weight, source_idx=archive.source_idx,
+        source_rate=rate, C0=c0, flow=_Flow(), resp=_Resp(),
+    )
+
+
 def mean_cost_grad(archive, Q: torch.Tensor, cost, nsteps: int,
                    cvar_alpha: Optional[float] = None,
-                   rho_g: float = 0.0, rtol=None, maxiter: int = 4000) -> dict:
+                   rho_g: float = 0.0, rtol=None, maxiter: int = 4000,
+                   chunk: Optional[int] = None) -> dict:
     """Value and gradient of the smooth part of the SAA objective.
 
     Differentiated:  J_pump + J_treat + J_res, and optionally the reliability
@@ -263,7 +341,162 @@ def mean_cost_grad(archive, Q: torch.Tensor, cost, nsteps: int,
     whose gradient would need its own arg-max bookkeeping for ~1% of the
     objective.  It is still present in the reported ``f``; the gradient simply
     omits it, and callers compare designs on the full penalized objective.
+
+    ``chunk`` bounds how many scenarios are held in memory at once.  The default
+    (``None``, or anything ``>= M``) runs the whole ensemble in one pass, exactly
+    as before.  A smaller value switches to a two-pass evaluation, which is what
+    makes the paper grid fit on an 8 GB machine: **pass 1** walks the scenario
+    chunks computing only the tail statistics (``G`` per scenario, the run-max
+    step and the cost split), so the Rockafellar-Uryasev weights can be chosen
+    over ALL ``M`` scenarios; **pass 2** re-walks the same chunks with those
+    weights frozen and accumulates the gradients.  It costs roughly two forward
+    solves instead of one, and returns ``fields``/``C_well``/``compliance`` as
+    ``None`` because no single chunk represents them.
     """
+    M = int(archive.flow.M)
+    if chunk is None or int(chunk) >= M:
+        return _grad_full(archive, Q, cost, nsteps, cvar_alpha, rho_g, rtol,
+                          maxiter)
+    return _grad_chunked(archive, Q, cost, nsteps, cvar_alpha, rho_g, rtol,
+                         maxiter, int(chunk))
+
+
+def _grad_chunked(archive, Q, cost, nsteps, cvar_alpha, rho_g, rtol, maxiter,
+                  chunk: int) -> dict:
+    dev = archive.device
+    Q = torch.as_tensor(Q, dtype=archive.dtype, device=dev)
+    if Q.dim() == 1:
+        Q = Q.unsqueeze(0)
+    S, nw = Q.shape
+    M = int(archive.flow.M)
+    dt = float(archive.fwd.dt)
+    T = dt * nsteps
+    bounds = [(m, min(m + chunk, M)) for m in range(0, M, chunk)]
+
+    # ---- pass 1: tail statistics and the cost split, no fields kept ---------
+    J_pump = cost.c_e * Q.sum(dim=-1) * T
+    J_treat_parts, J_res_parts, G_parts, arg_parts = [], [], [], []
+    Cw_sum = torch.zeros(S, nw, dtype=archive.dtype, device=dev)
+    i0 = None
+    for m0, m1 in bounds:
+        sub = _slice_archive(archive, m0, m1)
+        mc = m1 - m0
+        step = Step(sub, Q)
+        fields = step.trace(sub.C0, nsteps, rtol=rtol, maxiter=maxiter)
+        Cf = torch.stack([c.reshape(S, mc, -1) for c in fields], dim=0)
+        C_well = torch.einsum("in,ksmn->ksmi", step.weights, Cf[1:])
+        Cw_sum = Cw_sum + C_well.sum(dim=2).sum(dim=0)
+        J_treat_parts.append(cost.c_w * dt * torch.einsum("ksmi,si->sm", C_well, Q))
+        J_res_parts.append(cost.c_m * (Cf[-1] * archive.mass_weight).sum(dim=-1))
+        comp = Cf[:, :, :, archive.compliance_cells]
+        nt = comp.shape[0]
+        i0 = int(nt * cost.window_start)
+        v_t = (comp - cost.creg).max(dim=-1).values          # (N,S,mc)
+        G, arg = v_t[i0:].max(dim=0)                         # (S,mc)
+        G_parts.append(G)
+        arg_parts.append(arg)
+        del step, fields, Cf, C_well, comp, v_t
+
+    J_treat = torch.cat(J_treat_parts, dim=1)
+    J_res = torch.cat(J_res_parts, dim=1)
+    G = torch.cat(G_parts, dim=1)                            # (S,M)
+    arg = torch.cat(arg_parts, dim=1)                        # (S,M) window index
+    J_smooth = J_pump + J_treat.mean(dim=1) + J_res.mean(dim=1)
+
+    # ---- the reliability term (identical arithmetic to _grad_full) ----------
+    w = None
+    cvar = None
+    if cvar_alpha is not None and rho_g != 0.0:
+        aM = cvar_alpha * M
+        k = int(np.floor(aM))
+        order = torch.argsort(G.detach(), dim=1, descending=True)
+        w = torch.zeros(S, M, dtype=archive.dtype, device=dev)
+        if k >= M:
+            w[:] = 1.0 / M
+        else:
+            for j in range(min(max(k, 0), M)):
+                w.scatter_(1, order[:, j:j + 1], 1.0 / max(aM, 1e-12))
+            if k > 0 and aM - k > 0:
+                w.scatter_(1, order[:, k:k + 1], (aM - k) / max(aM, 1e-12))
+            if k == 0:
+                w.scatter_(1, order[:, 0:1], 1.0)
+        cvar = (w * G.detach()).sum(dim=1)
+    cvar_pos = None if cvar is None else cvar.clamp(min=0.0)
+
+    # ---- pass 2: one more forward pass per chunk, weights frozen -----------
+    g = torch.zeros(S, nw, dtype=archive.dtype, device=dev)
+    g_pen = torch.zeros(S, nw, dtype=archive.dtype, device=dev)
+    for m0, m1 in bounds:
+        sub = _slice_archive(archive, m0, m1)
+        mc = m1 - m0
+        tail_m = [] if w is None else [
+            (m0 + j) for j in range(mc) if float(w[:, m0 + j].abs().max()) > 0.0]
+        step = Step(sub, Q)
+        fields = step.trace(sub.C0, nsteps, rtol=rtol, maxiter=maxiter)
+
+        sink_field = step.sink                              # (B, nz, ny, nx)
+        treat_src = -cost.c_w * dt * sink_field / M         # mean over ALL M
+        sources: List[Optional[torch.Tensor]] = [None] * (nsteps + 1)
+        for k in range(1, nsteps + 1):
+            sources[k] = treat_src
+        sources[nsteps] = sources[nsteps] - cost.c_m * archive.mass_weight / M
+        lam = step.adjoint(sources, nsteps, rtol=rtol, maxiter=maxiter)
+        g = g + step.dq(lam, fields)
+
+        if tail_m:
+            stride = (step.A.diag.shape[1] * step.A.diag.shape[2]
+                      * step.A.diag.shape[3])
+            cells = np.atleast_1d(archive.compliance_cells)
+            for m in tail_m:
+                step_idx = i0 + int(arg[0, m].item())
+                Ck = fields[step_idx].reshape(S, mc, -1)
+                nrec = int(Ck[0, m - m0, archive.compliance_cells].argmax().item())
+                cell = int(cells[nrec])
+                src = torch.zeros(step.B, *step.A.diag.shape[1:],
+                                  dtype=archive.dtype, device=dev)
+                rows = (torch.arange(S, device=dev) * mc
+                        + (m - m0)) * stride + cell
+                src.reshape(step.B, -1).view(-1)[rows] = -w[:, m]
+                sources_m: List[Optional[torch.Tensor]] = [None] * (nsteps + 1)
+                sources_m[step_idx] = src
+                lam_m = step.adjoint(sources_m, nsteps, rtol=rtol, maxiter=maxiter)
+                g_pen = g_pen + step.dq(lam_m, fields)
+        del step, fields, lam
+
+    g = g + torch.full((S, nw), float(cost.c_e * T),
+                       dtype=archive.dtype, device=dev)
+    g = g + cost.c_w * dt * Cw_sum / M
+
+    out = {
+        "J": J_smooth,
+        "grad": g,
+        "J_pump": J_pump,
+        "J_treat": J_treat.mean(dim=1),
+        "J_res": J_res.mean(dim=1),
+        "C_well": None,
+        "fields": None,
+        "compliance": None,
+        "chunk": chunk,
+        "G": G.detach(),
+        "reliability": ((G <= 0).to(archive.dtype).mean(dim=1)),
+    }
+    if w is None:
+        return out
+    out["cvar"] = cvar
+    out["penalty"] = rho_g * cvar_pos ** 2
+    out["f"] = J_smooth + out["penalty"]
+    out["grad_cvar"] = g_pen
+    grad_pen = g + g_pen * (2.0 * rho_g * cvar_pos).unsqueeze(1)
+    active = (cvar > 0).to(archive.dtype).unsqueeze(1)
+    out["grad_pen"] = torch.where(active > 0, grad_pen, g)
+    return out
+
+
+def _grad_full(archive, Q: torch.Tensor, cost, nsteps: int,
+               cvar_alpha: Optional[float] = None,
+               rho_g: float = 0.0, rtol=None, maxiter: int = 4000) -> dict:
+    """The single-pass adjoint: the whole ensemble in memory at once."""
+
     dev = archive.device
     Q = torch.as_tensor(Q, dtype=archive.dtype, device=dev)
     if Q.dim() == 1:

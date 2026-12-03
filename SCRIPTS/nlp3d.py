@@ -71,6 +71,9 @@ def main() -> int:
                          "penalty: min mean cost + rho_g max(CVaR_G,0)^2")
     ap.add_argument("--compass-evals", type=int, default=200,
                     help="compass baseline budget (0 to skip)")
+    ap.add_argument("--chunk", type=int, default=None,
+                    help="scenario chunk for the adjoint (2-pass); the memory "
+                         "knob that makes the paper grid fit in ~1 GB")
     ap.add_argument("--batch-chunk", type=int, default=None,
                     help="candidates per batched compass sweep (memory bound)")
     ap.add_argument("--dtype", default="float64")
@@ -95,7 +98,8 @@ def main() -> int:
     def evaluate(x):
         t0 = time.time()
         res = ad.mean_cost_grad(train, torch.as_tensor(x, dtype=train.dtype),
-                                cost, nsteps, cvar_alpha=cost.alpha, rho_g=rho_g)
+                                cost, nsteps, cvar_alpha=cost.alpha, rho_g=rho_g,
+                                chunk=args.chunk)
         counter["grad"] += 1
         counter["t"] += time.time() - t0
         last["x"] = np.array(x, dtype=float)

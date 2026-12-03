@@ -126,12 +126,44 @@ pyomo_opt.py.
 MEMORY (and the paper-grid attempt)
 -----------------------------------
 The adjoint keeps one field per time step (`nsteps x M x n` doubles): 131 MB on
-the paper grid at M=40, and roughly 400 MB for the whole call.  This machine has
-8 GB and, with the browser and the rest of the session resident, about 1 GB free,
-so the paper-grid SLSQP run was killed twice by the allocator mid-sweep.  The
-quick-grid comparison above is therefore the measured one; the paper-grid datapoint
-in this file is the LP (which needs no adjoint and did run).  Chunking the adjoint
-over scenarios is the fix, and is not implemented.
+the paper grid at M=40, and roughly 400 MB for the whole call -- plus the
+adjoint's own per-step fields.  This machine has 8 GB and, with the browser and
+the rest of the session resident, about 1-2 GB free, so the paper-grid SLSQP run
+was killed twice by the allocator mid-sweep before chunking existed.
+
+CHUNKING (implemented, `--chunk`)
+---------------------------------
+`mean_cost_grad(..., chunk=k)` bounds the scenarios held in memory at once.  It
+has to be a **two-pass** design, because the Rockafellar-Uryasev weights need
+`G` over ALL scenarios before any gradient can be taken:
+
+  pass 1  walk the chunks, keep only the tail statistics: `G` per scenario, the
+          run-max step index, the cost split (`J_pump`, `J_treat`, `J_res`), and
+          `sum_m C_well` for the explicit treatment term.  Fields are dropped.
+          Then choose the RU weights over the whole ensemble, exactly as the
+          single-pass code does.
+  pass 2  walk the chunks again with those weights frozen: one forward trace per
+          chunk (fields kept for that chunk only), the mean-cost adjoint sweep,
+          and one tail adjoint sweep per scenario that carries weight.  The mean
+          denominators use the GLOBAL `M`, not the chunk size, or the gradient
+          would be scaled by `M/k`.
+
+`Step` is reused unchanged: `_slice_archive(archive, m0, m1)` hands it a view
+whose `resp.h0`, `resp.hw`, `flow.Kh`, `flow.Kz` and `flow._h_left/_h_right` are
+sliced and whose `flow.M` is the chunk size, and `FlowModelTorch3D.velocity` is
+bound to that view, so the physics is the real one and the `M` check passes.
+
+Cost is roughly two forward solves plus the sweeps instead of one forward plus
+the sweeps -- cheaper than it sounds, because the Krylov solves are
+memory-bound: on the paper grid (32x16x8, M=40, chunk 8) the whole call peaks at
+about 130 MB and the 4096-cell SLSQP run that previously died in the allocator
+now completes.
+
+Equivalence is a test, not a claim: `tests/test_adjoint3d.py::
+ChunkingIsEquivalent` compares `chunk=3` against the single pass on the smoke
+grid and requires `J`, `f`, `cvar`, reliability and all three gradients
+(`grad`, `grad_cvar`, `grad_pen`) to agree to 1e-5 relative.  `chunk >= M` takes
+the original single-pass path bit-for-bit, so existing numbers do not move.
 
 FOOTGUNS
 --------

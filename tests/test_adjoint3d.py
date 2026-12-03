@@ -119,6 +119,47 @@ class GradientMatchesFiniteDifferences(unittest.TestCase):
         self.assertAlmostEqual(float(out["cvar"][0]), lib, places=9)
 
 
+class ChunkingIsEquivalent(unittest.TestCase):
+    """Scenario chunking must change memory, not numbers.
+
+    A chunk smaller than M switches to the two-pass evaluation (tail statistics
+    over all scenarios, then frozen-weight gradients per chunk), which is what
+    lets the paper grid run on a small machine.  The value, the CVaR, the
+    reliability and both gradients have to agree with the single-pass run.
+    """
+
+    def test_two_pass_matches_single_pass(self):
+        cfg, grid, wells, train, test, cost, problem = _problem(m_train=4)
+        nsteps = int(train.fwd.nsteps)
+        q = np.array([6.0, 0.0, 3.0, 0.0])
+        full = ad.mean_cost_grad(train, q, cost, nsteps, cvar_alpha=cost.alpha,
+                                 rho_g=1e6)
+        parts = ad.mean_cost_grad(train, q, cost, nsteps, cvar_alpha=cost.alpha,
+                                  rho_g=1e6, chunk=3)
+        self.assertIsNone(parts["fields"])
+        self.assertAlmostEqual(float(parts["J"][0]) / float(full["J"][0]), 1.0,
+                               places=9)
+        self.assertAlmostEqual(float(parts["cvar"][0]),
+                               float(full["cvar"][0]), places=9)
+        self.assertAlmostEqual(float(parts["f"][0]) / float(full["f"][0]), 1.0,
+                               places=9)
+        self.assertEqual(float(parts["reliability"][0]),
+                         float(full["reliability"][0]))
+        for key in ("grad", "grad_pen", "grad_cvar"):
+            a, bb = full[key], parts[key]
+            rel = float((a - bb).abs().max()) / max(float(a.abs().max()), 1.0)
+            self.assertLess(rel, 1e-5, f"{key} rel {rel:.2e}")
+
+    def test_chunk_size_at_or_above_m_takes_the_single_pass(self):
+        cfg, grid, wells, train, test, cost, problem = _problem(m_train=3)
+        nsteps = int(train.fwd.nsteps)
+        q = np.array([5.0, 0.0, 0.0, 2.0])
+        full = ad.mean_cost_grad(train, q, cost, nsteps)
+        same = ad.mean_cost_grad(train, q, cost, nsteps, chunk=64)
+        self.assertIsNotNone(same["fields"])
+        self.assertAlmostEqual(float(same["J"][0]), float(full["J"][0]), places=12)
+
+
 class CapacityAndReporting(unittest.TestCase):
     def test_penalty_is_zero_when_feasible(self):
         cfg, grid, wells, train, test, cost, problem = _problem()

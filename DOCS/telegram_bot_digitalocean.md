@@ -66,15 +66,33 @@ sudo editor /etc/tesis-bot.env      # token + TELEGRAM_ALLOW + TESIS_ROOT=/opt/t
 
 | variable | meaning |
 | :--- | :--- |
-| `TELEGRAM_BOT_TOKEN` | from @BotFather |
+| `TELEGRAM_BOT_TOKEN` | from @BotFather; optional if `.telegram.json` is present |
 | `TELEGRAM_ALLOW` | comma-separated chat ids; **empty means fail closed** |
 | `TESIS_ROOT` | repo root (`/opt/tesis`) |
 | `COLAB_AUTH` | `oauth2` (default) |
 | `BOT_ATTEMPTS` / `BOT_PAUSE` | provisioning retries per launch (6 / 150 s) |
 
-Unlike the workstation bot, this one **fails closed**: with no allow-list it
-refuses everything except `/id`, which exists so you can discover the chat id to
-whitelist. Send `/id` to the bot, copy the number into `TELEGRAM_ALLOW`, restart.
+Both values may instead live in `<repo>/.telegram.json`
+(`{"bot_token": ..., "chat_id": ...}`), which is what the workstation bot and
+`notify.py` already use; the environment wins when both exist, and the file's
+`chat_id` becomes the allow-list. Copy the file to the droplet with mode 600 and
+`TELEGRAM_ALLOW` becomes optional:
+
+```bash
+scp .telegram.json tesis@DROPLET:/opt/tesis/.telegram.json   # then chmod 600
+```
+
+Unlike the workstation bot, this one **fails closed**: with no allow-list *and*
+no credential file it refuses everything except `/id`, which exists so you can
+discover the chat id to whitelist. The startup log line
+
+```
+WARNING tesis.bot: no chat is authorised (TELEGRAM_ALLOW empty and no
+.telegram.json chat_id): every command is refused; /id still answers
+```
+
+means exactly that: the bot is running but will not obey anyone until a chat id
+arrives by one of the two routes.
 
 ## 5. Install the service
 

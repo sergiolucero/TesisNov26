@@ -167,5 +167,56 @@ class DeploymentBotTests(unittest.TestCase):
         self.assertIn("whitelisted: no", message.sent[0])
 
 
+class CredentialSources(unittest.TestCase):
+    """Env first, then <repo>/.telegram.json -- never a hard-coded secret."""
+
+    def _load_with(self, creds, env):
+        if str(ROOT / "SCRIPTS") not in sys.path:
+            sys.path.insert(0, str(ROOT / "SCRIPTS"))
+        import notify
+        original = notify.credentials
+        notify.credentials = lambda *a, **k: creds
+        keys = ("TELEGRAM_BOT_TOKEN", "TELEGRAM_ALLOW")
+        saved = {k: os.environ.pop(k, None) for k in keys}
+        os.environ.update(env)
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "telegram_bot_do_creds", ROOT / "SCRIPTS" / "telegram_bot_do.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules["telegram_bot_do_creds"] = module
+            spec.loader.exec_module(module)
+            return module
+        finally:
+            notify.credentials = original
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
+    @unittest.skipUnless(HAVE_PTB, "python-telegram-bot not installed")
+    def test_credential_file_supplies_token_and_allow_list(self):
+        module = self._load_with(("123:file", "1022593114"), {})
+        self.assertEqual(module.TOKEN, "123:file")
+        self.assertEqual(module.ALLOWED, {1022593114})
+        self.assertTrue(module._authorised(1022593114))
+
+    @unittest.skipUnless(HAVE_PTB, "python-telegram-bot not installed")
+    def test_environment_overrides_the_file(self):
+        module = self._load_with(("123:file", "1022593114"),
+                                 {"TELEGRAM_BOT_TOKEN": "999:env",
+                                  "TELEGRAM_ALLOW": "5, 6"})
+        self.assertEqual(module.TOKEN, "999:env")
+        self.assertEqual(module.ALLOWED, {5, 6})
+        self.assertFalse(module._authorised(1022593114))
+
+    @unittest.skipUnless(HAVE_PTB, "python-telegram-bot not installed")
+    def test_nothing_configured_fails_closed(self):
+        module = self._load_with(None, {})
+        self.assertEqual(module.TOKEN, "")
+        self.assertEqual(module.ALLOWED, set())
+        self.assertFalse(module._authorised(1022593114))
+
+
 if __name__ == "__main__":
     unittest.main()

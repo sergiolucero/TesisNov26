@@ -25,14 +25,18 @@ second parser.
 Configuration (environment, or an EnvironmentFile under systemd)
 ---------------------------------------------------------------
     TELEGRAM_BOT_TOKEN   bot token from @BotFather                (required)
-    TELEGRAM_ALLOW       comma-separated chat ids allowed to talk (required)
+    TELEGRAM_ALLOW       comma-separated chat ids allowed to talk
     TESIS_ROOT           repository root; default: the parent of this file
     COLAB_AUTH           passed to the Colab CLI; default oauth2
     BOT_PAUSE            seconds between provisioning attempts; default 150
     BOT_ATTEMPTS         provisioning attempts per launch; default 6
 
-Unlike the workstation bot this one **fails closed**: with an empty
-``TELEGRAM_ALLOW`` nothing is accepted, and ``/id`` is the only command that
+The token and the allow-list may instead come from ``<repo>/.telegram.json``
+(``{"bot_token": ..., "chat_id": ...}``), which is where the workstation bot and
+``notify.py`` already keep them; the environment wins when both are present.
+
+Unlike the workstation bot this one **fails closed**: with an empty allow-list
+and no credential file nothing is accepted, and ``/id`` is the only command that
 answers, so an operator can discover the chat id to whitelist.
 
 Operational note: a Telegram bot token may only have ONE consumer of
@@ -69,14 +73,24 @@ except ModuleNotFoundError:  # pragma: no cover - a deployment error, not a bug
     sys.exit("python-telegram-bot is not installed: pip install -r "
              "deploy/requirements-bot.txt")
 
+import notify  # noqa: E402  (resolves TELEGRAM_* from env then .telegram.json)
 import telegram_bot as tb  # noqa: E402  (the shared grammar, registry, launcher)
 
 LOG = logging.getLogger("tesis.bot")
 
 # --- configuration -----------------------------------------------------------
-TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+# Two sources, the same two the workstation bot accepts:
+#   environment (systemd EnvironmentFile, or a shell)
+#   <repo>/.telegram.json / ~/.config/pi/telegram.json  {"bot_token":..., "chat_id":...}
+# The env wins; the credential file is the fallback so a droplet can be brought
+# up with `python SCRIPTS/telegram_bot_do.py` and nothing else.
+_CREDS = notify.credentials()
+TOKEN = (os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+         or (_CREDS[0] if _CREDS else ""))
 ALLOWED = {int(x) for x in os.environ.get("TELEGRAM_ALLOW", "").replace(",", " ").split()
            if x.strip().lstrip("-").isdigit()}
+if not ALLOWED and _CREDS and _CREDS[1].lstrip("-").isdigit():
+    ALLOWED = {int(_CREDS[1])}     # the chat the credential file talks to
 PAUSE = float(os.environ.get("BOT_PAUSE", "150"))
 ATTEMPTS = int(os.environ.get("BOT_ATTEMPTS", "6"))
 if not os.environ.get("COLAB_AUTH"):
@@ -358,8 +372,9 @@ async def _post_init(application: Application) -> None:
     LOG.info("polling as @%s | %d allowed chat(s) | state %s",
              (await _BOT.get_me()).username, len(ALLOWED), tb.STATE_DIR)
     if not ALLOWED:
-        LOG.warning("TELEGRAM_ALLOW is empty: every command is refused, /id still "
-                    "answers so a chat id can be discovered")
+        LOG.warning("no chat is authorised (TELEGRAM_ALLOW empty and no "
+                    ".telegram.json chat_id): every command is refused; /id "
+                    "still answers so a chat id can be discovered")
 
 
 def build_application() -> Application:

@@ -1,0 +1,37 @@
+[Unit]
+Description=TESIS Telegram control channel (Colab launcher)
+Documentation=file:///opt/tesis/DOCS/telegram_bot_digitalocean.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tesis
+Group=tesis
+WorkingDirectory=/opt/tesis
+EnvironmentFile=/etc/tesis-bot.env
+ExecStart=/opt/tesis/.venv/bin/python -u SCRIPTS/telegram_bot_do.py
+
+# A dead network must not end the service; PTB reconnects, and if it cannot,
+# systemd restarts it with a clean slate (the registry marks orphans on load).
+Restart=always
+RestartSec=10
+
+# PTB closes the connection cleanly on SIGINT, SIGTERM is abrupt.
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tesis-bot
+
+# The launcher writes out3d_colab/ and shells out to the colab CLI; everything
+# else can stay read-only.  ~/.config/colab-cli holds the cached OAuth token,
+# so ProtectHome must stay off.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=false
+
+[Install]
+WantedBy=multi-user.target

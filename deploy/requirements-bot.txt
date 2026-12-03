@@ -1,0 +1,7 @@
+# VPS deployment only.  The workstation bot (SCRIPTS/telegram_bot.py) is
+# stdlib-only on purpose and must keep working without any of this.
+python-telegram-bot~=21.6
+
+# Provides the `colab` executable that SCRIPTS/run_papergpu_colab.py drives.
+# Pin it: the CLI's session handling is version-sensitive (see RUNTIMES.txt).
+google-colab-cli==0.8.0

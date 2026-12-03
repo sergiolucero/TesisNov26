@@ -83,6 +83,8 @@ Two pieces, both local-only (the bot token never goes to the VM):
 normal launch needs nothing extra) and the retry `.bat` files report a
 give-up. `--no-notify` turns it off.
 
+The same channel can also *start* runs: `SCRIPTS/telegram_bot.py` (stdlib, runs on the workstation) answers `/launch`, `/jobs`, `/runs`, `/status`, `/logs`. A second implementation, `SCRIPTS/telegram_bot_do.py`, hosts the identical command surface on a VPS with python-telegram-bot and a systemd unit -- see DOCS/telegram_bot_digitalocean.md. Only one process may poll a bot token at a time.
+
 Setup (once, ~2 minutes):
 
 1. In Telegram talk to **@BotFather** -> `/newbot` -> copy the token.

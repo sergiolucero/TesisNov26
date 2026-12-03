@@ -1043,16 +1043,96 @@ evaluations (the forward trace plus the time-stepped adjoint solves). On this
 grid the two are within a factor of two of each other in wall clock and the
 compass is slightly ahead.
 
+\subsection{The same test at paper scale}
+
+The quick grid is the cheap case: there an evaluation costs $0.8$\,s and 200 of
+them are worth less than an hour of thought. The question only becomes real where
+each evaluation costs seconds, so both methods were run again on the paper grid:
+$32\times16\times8$, $n_{KL}=1419$, nine wells, $M_{\text{train}}=40$,
+$M_{\text{test}}=128$. The two runs are matched in wall clock to within
+$5\%$, which is the comparison that matters.
+Table~\ref{tab:3d-optimiser-paper} gives the result, and it is not the quick
+grid's result.
+
+\begin{table}[htbp]
+\centering
+\caption{The same two optimisers on the paper grid
+($32\times16\times8$, $n_{KL}=1419$, nine wells, $M_{\text{train}}=40$,
+$\alpha M=2$). The compass and the adjoint cost the same two thousand seconds;
+they do not buy the same thing.}
+\label{tab:3d-optimiser-paper}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+method & calls & wall (s) & penalised $f$ & test $\bar J$ & test reliability \\
+\midrule
+compass, 200 evaluations   & 200 & 2\,167 & 539\,311.0 & 538\,903.0 & 0.953 \\
+SLSQP, 15 gradients        &  15 & 2\,064 & 449\,434.5 & 449\,704.6 & 0.875 \\
+do nothing                 &   0 &     --- &        --- & 314\,329.8 & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The adjoint descends $17\%$ further on the training objective from an equal
+budget, and it does so by finding a design the compass never visits: one well
+carrying $23.4$\,m$^3$/d of the cheap basin, where the compass spreads
+$47.6$\,m$^3$/d over six wells. The compass spends its first four sweeps on one
+and the same $4\times12.5$\,m$^3$/d design---forty-nine evaluations---and finishes
+the run at $5.4\times10^{5}$, $2\%$ better, because a compass may only move by
+the step it is currently testing and halves that step only when a whole sweep
+fails. On the paper grid that lattice is coarse relative to the plume: every
+design it can express is a multiple of the current step, and the cheap basin is
+not on that grid. The derivative has no such lattice. It finds the cheap basin,
+which is where the large-sample analysis of Section~\ref{sec:3d-basin} says the
+optimum actually sits.
+
+And then the held-out ensemble disagrees. The compass's design is reliable in
+$0.953$ of the 128 test fields (Wilson $[0.902,0.978]$); the gradient's design is
+reliable in $0.875$ ($[0.807,0.922]$). Sixteen times cheaper in evaluations, $17\%$
+better on the objective, and $4.7$ points worse where it is measured. The reason
+is the one this chapter keeps returning to: at $M_{\text{train}}=40$ with
+$\alpha=0.05$ the empirical CVaR is a maximum over two scenarios
+($\alpha M=2$), so the constraint is entirely about the two worst of forty fields.
+A method that follows the constraint's gradient follows those two fields exactly,
+and they are noise. The compass is not smarter; it is coarser, and its coarseness
+happens to keep it out of a corner that the training tail cannot certify. The
+same cheap basin is perfectly reliable when the training sample is large enough to
+price it: at $M_{\text{train}}=64$ it scores $0.9604$ on 2048 held-out scenarios,
+and at $M_{\text{train}}=1024$ the search reaches it from a zero start and scores
+$0.9722$ (Section~\ref{sec:3d-mtrain}).
+
+Making that run possible at all took a change to the adjoint. The whole-ensemble
+transpose sweep holds one field per step for all forty scenarios---$131$\,MB on
+this grid before any solver workspace---which is why the paper-grid run died twice
+in the allocator on an 8\,GB machine. The adjoint now walks the scenarios in
+chunks of eight, in two passes: the first pass keeps only the tail statistics
+($G$ per scenario, the peak step, the cost split) so the
+Rockafellar--Uryasev weights can still be chosen over all forty scenarios; the
+second pass re-walks the chunks with those weights frozen and accumulates the
+gradient. Peak memory for the whole call is $154$\,MB and the gradient is
+unchanged to $10^{-5}$ against the single-pass version, which is what the test
+suite checks. The cost of the two passes is why a gradient here is $137$\,s
+against $10.8$\,s for a plain forward evaluation.
+
 \subsection{What the wall actually is}
 
-Gradient information is available, exact and cheap, and it does not shorten the
-search. The reason is visible in both attempts: \emph{satisfying the tail
-constraint is the hard part}, not finding a descent direction. At the compass's
-operating point the CVaR is exactly binding, so a local model of it is valid only
-in a small neighbourhood; SLSQP spends most of its iterations re-establishing
-feasibility, and the linear program spends them re-linearising. The compass
-sidesteps this by evaluating whole designs and never trusting a local model---at
-the price of $2n_{\text{wells}}$ evaluations per sweep.
+The wall is two things, and neither is the derivative. The first is the
+\emph{granularity} of the search: a compass may move only by the step it is
+testing and halves that step only after a fruitless sweep, so on the paper grid it
+sits on one $4\times12.5$\,m$^3$/d design for four sweeps, gains $2\%$ in the
+remaining twelve, and never sees the cheaper single-well design that a finer step
+reaches. Making the
+step schedule finer buys that design and costs the evaluations the schedule
+saves; there is no free setting, only a trade, and the trade is what the 200
+evaluations buy in Table~\ref{tab:3d-optimiser-paper}. The second is the
+\emph{sample that defines feasibility}. At $\alpha M=2$ the chance constraint is a
+maximum over two fields, so a method that optimises against it is optimising
+against two numbers; the compass is protected from this by being coarse, not by
+being right, and any method that follows the constraint's gradient exactly will
+follow the sample's noise exactly. Neither difficulty is a modelling error and
+neither is cured by a better solver: both are properties of asking a
+forty-scenario question about a two-percent tail.
 
 The adjoint is nevertheless worth having, for a different job. It prices the
 decision: one gradient says what another cubic metre per day at a well buys, and
@@ -1480,11 +1560,18 @@ The protocol transfers, and that is the claim. Five things are deliberately not
 claimed.
 
 \begin{enumerate}
-  \item \textbf{No 3D policy in this chapter is certified.} The paper preset's
-    interval is $[0.922,\,0.988]$ and the $8{,}000$-cell policy's is
-    $[0.872,\,0.963]$; neither clears the $0.94$ gate as an interval. The first
-    is a sample-size limitation ($M_{\text{test}}=128$), the second is a real
-    ~$7\%$ violation rate caused by $\alpha M_{\text{train}}=1.2$.
+  \item \textbf{No 3D policy is certified at the sample this chapter ran by
+    default.} On $M_{\text{test}}=128$ the paper preset's interval is
+    $[0.922,\,0.988]$ and the $8{,}000$-cell policy's is $[0.872,\,0.963]$, and
+    neither clears the $0.94$ gate as an interval. Re-scored on $2\,048$ held-out
+    scenarios (Section~\ref{sec:3d-certify}) four of the pumping policies do
+    clear it ($0.9565$ to $0.9731$) and two fail with intervals entirely below
+    it: the wide box ($0.1963$) and the history-mode policy of
+    Section~\ref{sec:3d-2001} ($0.8975$ and $0.8994$). The $8{,}000$-cell policy
+    measures $0.9204$ $[0.9079,\,0.9314]$ there, its upper bound below the gate,
+    and that failure is attributed to $\alpha M_{\text{train}}=1.2$ rather than to
+    a bad policy. The lesson is Section~\ref{sec:3d-certify}'s: the gate is a
+    statement about a sample, and the sample has to be big enough to carry it.
   \item \textbf{The $8{,}000$-cell run is not a resolution study.} Different KL
     bases, hence different aquifers; a resolution claim needs one realization on
     two grids, which the truncated expansion does not provide. The same caveat

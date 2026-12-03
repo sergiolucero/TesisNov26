@@ -227,7 +227,7 @@ float32 unpumped objective is $365\,005.12$ against the A100's float64
 $365\,000.00$ ($1.4\times10^{-5}$ relative), the noise floor that is invisible
 at the objective and decisive at a marginal reliability gate.
 
-### 2.6 A gradient does not shorten a search whose wall is the tail constraint
+### 2.6 A gradient finds a cheaper design than the search — and a less reliable one
 
 The 3D results were all obtained derivative-free, so the obvious next move is to
 supply the derivative. It can be supplied exactly and cheaply: because the
@@ -238,26 +238,56 @@ differences to $10^{-4}$ in the cost and $10^{-3}$ in the CVaR constraint (the
 upwind pattern must be frozen at the operating point to get this right; building
 the stencil derivative from each well's own rate mispredicts it by up to 75%).
 
-It did not help. On the quick grid SLSQP with that exact gradient needs 46
-gradients (each ~3 evaluations) to reach $f=403\,549$, while the compass reaches
-$403\,424$ in 121 evaluations; both land in the same one-well basin with
-identical held-out reliability ($0.992$). A linear program over measured
-sensitivities, solved by Pyomo/HiGHS in milliseconds, is 8x cheaper per
-evaluation but 3.4% worse on the quick grid and fails outright on the paper grid
-(it predicted zero slack for a step that violated in 95% of scenarios, CVaR
-$+5.57$).
+On the cheap grid it buys nothing: SLSQP with that exact gradient needs 46
+gradients (each ~3 evaluations) to reach $f=403\,549$ while a compass reaches
+$403\,424$ in 121 evaluations, both landing in the same one-well basin at
+identical held-out reliability ($0.992$). On the paper grid the same comparison
+goes the other way, and that is the informative case:
 
-The lesson generalises: **when the optimum sits on a binding tail constraint, the
-expensive part is feasibility, not descent.** Any method that linearises that
-constraint---LP surrogate, SQP step, adjoint-based second-order model---is only
-valid in a small neighbourhood and spends its iterations re-establishing it,
-whereas the derivative-free search never trusts a model and pays
-$2n_{\text{wells}}$ evaluations per sweep for that robustness. Where the adjoint
-*does* pay is pricing: one run gives the marginal cost of pumping at every well,
-which is what showed the objective to be flat in the split ($+2.27\times10^{4}$
-for a $6.25$ m$^3$/d step on any inactive well, essentially the pumping cost
-alone) and is exactly the information the search needs one run per candidate to
-approximate.
+| paper grid, $M_{\text{train}}=40$ | calls | wall | penalised $f$ | test rel |
+| :--- | ---: | ---: | ---: | ---: |
+| compass (200 evaluations) | 200 | 2167 s | 539 311 | **0.953** |
+| SLSQP + exact adjoint | 15 gradients | 2064 s | **449 434** | 0.875 |
+| do nothing | 0 | — | — | 0.000 |
+
+Matched wall clock, $17\%$ better on the objective, $4.7$ points worse where it is
+measured. The gradient finds the cheap single-well basin that the compass's
+$4\times12.5$\,m$^3$/d lattice cannot express; the compass finds a six-well design
+that generalises. **The gradient optimises the sample's tail exactly, and at
+$\alpha M=2$ the sample's tail is two fields.** A coarse search is not smarter, it
+is protected by its own resolution from a constraint that forty scenarios cannot
+define.
+
+Three lessons, in order of how much they cost to learn:
+
+1. **Derivative-free is not a handicap in low dimension; step granularity is.**
+   The compass's failure on the paper grid is not that it lacks a gradient, it is
+   that it can only offer multiples of the step it is testing and halves that step
+   only after a fruitless sweep. Fixing the step schedule buys the cheap design and
+   costs the evaluations an adaptive one saves — a trade, not a win.
+2. **A linear surrogate fails on non-separability, not on nonlinearity.** The
+   Pyomo/HiGHS LP is 8x cheaper per evaluation, within 3.4% of a 200-evaluation
+   compass on the quick grid, and fails outright on the paper grid: it predicted
+   zero slack for eight wells at $5$\,m$^3$/d, a step that violates in 95% of
+   scenarios (CVaR $+5.57$). Pumping a little everywhere is worse than pumping a
+   lot at a few — a property no one-well-at-a-time perturbation can see.
+3. **The wall is the sample that defines feasibility.** At $M_{\text{train}}=40$
+   and $\alpha=0.05$ the chance constraint is a maximum over two scenarios, so any
+   method that descends it exactly descends two numbers. The cheap basin is
+   perfectly reliable once the sample prices it (0.9604 at $M_{\text{train}}=64$,
+   0.9722 at $1024$, both on 2048 held-out scenarios) — which is an argument for
+   spending the budget on scenarios, not on optimiser sophistication.
+
+Where the adjoint does pay immediately is pricing and scale. It gives the marginal
+cost of pumping at every well for one forward run: $+2.27\times10^{4}$ per
+$6.25$\,m$^3$/d step on any inactive well, essentially the pumping cost alone,
+which is the flatness that makes the search slow stated quantitatively. And it is
+what made a paper-grid run possible at all: the whole-ensemble transpose sweep
+holds $131$\,MB of fields before any solver workspace, which is why it died twice
+in the allocator on an 8\,GB machine; the adjoint now walks scenarios in chunks of
+eight in two passes — tail statistics over all forty scenarios first, then
+frozen-weight gradients per chunk — for $154$\,MB peak and gradients unchanged to
+$10^{-5}$.
 
 ---
 

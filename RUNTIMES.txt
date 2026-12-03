@@ -770,8 +770,8 @@ Verdict: keep the compass; use the LP as a screening tool at small n_wells, or
 as a MIP that chooses *which* wells to install (--mip --fixed-cost), a decision
 the compass cannot express.  Full note: DOCS/pyomo_opt.txt.
 
-ADJOINT GRADIENTS, AND WHY THEY DID NOT SHORTEN THE SEARCH
-==========================================================
+ADJOINT GRADIENTS: WHAT THEY BUY, AND ON WHICH GRID
+===================================================
 SCRIPTS/adjoint3d.py (exact discrete adjoint), SCRIPTS/nlp3d.py (SLSQP driver),
 tests/test_adjoint3d.py (8 tests, 13 s).  Full note: DOCS/nlp3d.txt.
 
@@ -794,13 +794,42 @@ quick grid (1000 cells, 6 wells, M=40/128):
 Both find the same design (one well, ~26 m3/d); each gradient costs ~3 forward
 sims, so the two are within 2x in wall clock and the compass is slightly ahead.
 
-Interpretation: when the optimum sits on a binding chance constraint the expensive
-part is FEASIBILITY, not descent; every method that linearises CVaR (LP surrogate,
-SQP step) is valid only locally and spends its iterations restoring it, while the
-compass trusts no model and pays 2*n_wells evals per sweep.  The adjoint pays off
-as PRICING: one run gives the marginal cost at every well, which is what showed
-the objective flat in the split (+2.27e4 per 6.25 m3/d step on any inactive well,
-i.e. the pumping cost alone).
+paper grid (4096 cells, 9 wells, M=40/128, matched wall clock):
+  compass (pattern_search)  200 evals  2167 s   f 539 311  test J 538 903  rel 0.953
+  SLSQP + adjoint            15 grads  2064 s   f 449 434  test J 449 705  rel 0.875
+  do nothing                                     test J 314 330  rel 0.000
+SLSQP q = 23.4 m3/d in ONE well (the cheap basin); compass q = six wells,
+47.6 m3/d, stuck on a 4x12.5 lattice for its first four sweeps.  So at equal wall
+clock the gradient descends 17% FURTHER and finds a design the compass cannot
+express -- and is 4.7 points less reliable on the held-out set.  At alpha*M = 2
+the training tail is two scenarios; the gradient follows those two exactly.
+Reversal of the quick-grid verdict, but not a win for the gradient: what it buys
+is descent, not evidence.  The cheap basin is reliable once the sample prices it
+(0.9604 at M=64, 0.9722 at M=1024 on 2048 held-out scenarios): spend the budget
+on scenarios, not on optimiser sophistication.
+
+MEMORY / CHUNKING (this is what made the paper-grid run possible)
+  The single-pass adjoint holds nsteps x M x n doubles (131 MB of fields at
+  paper/M=40) plus solver workspace -- it died twice in the allocator on this
+  8 GB box.  mean_cost_grad(..., chunk=k) is now a two-pass walk: pass 1 keeps
+  only the tail statistics (G per scenario, run-max step, cost split) so the
+  Rockafellar-Uryasev weights are chosen over ALL M scenarios; pass 2 re-walks
+  with the weights frozen and accumulates the gradient (a fresh forward trace per
+  chunk -- the fields are not reused across passes).  _slice_archive hands Step a
+  sliced view (h0/hw/Kh/Kz/_h_left, flow.M = chunk size) and binds
+  FlowModelTorch3D.velocity to it, so the physics is the real one.
+  Measured: peak RSS 154 MB (paper grid, chunk 8), 137 s per gradient vs 10.8 s
+  per forward eval; nlp3d.py --chunk N exposes it.  Equivalence is tested
+  (chunk=3 vs single pass: J, f, cvar, reliability and grad/grad_cvar/grad_pen
+  agree to 1e-5 relative); chunk >= M takes the old path bit-for-bit.
+
+Interpretation: on a binding chance constraint the expensive part is FEASIBILITY,
+not descent.  The compass pays for robustness by refusing to trust a local model
+(2*n_wells evals per sweep) and its granularity is simultaneously its weakness
+(it cannot express the cheap basin) and its protection (it does not chase a
+two-scenario tail).  The adjoint pays off as PRICING: one run gives the marginal
+cost at every well, which is what showed the objective flat in the split (+2.27e4
+per 6.25 m3/d step on any inactive well, i.e. the pumping cost alone).
 
 IPOPT: available (pip install idaes-pse; idaes get-extensions ->
 %LOCALAPPDATA%\idaes\bin\ipopt.exe, Ipopt 3.13.2) beside pyomo 6.11.0 + highspy.

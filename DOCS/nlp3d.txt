@@ -165,6 +165,39 @@ grid and requires `J`, `f`, `cvar`, reliability and all three gradients
 (`grad`, `grad_cvar`, `grad_pen`) to agree to 1e-5 relative.  `chunk >= M` takes
 the original single-pass path bit-for-bit, so existing numbers do not move.
 
+MEASURED (paper grid: 32x16x8 = 4096 cells, n_kl=1419, 9 wells, M_train=40,
+M_test=128, float32, alpha*M=2, same archives and same held-out seeds for both)
+
+  method                       calls   wall     penalized f   test mean_J  test rel
+  compass (pattern_search)       200   2167s      539 311      538 903.0    0.9531
+  SLSQP + exact adjoint           15   2064s      449 434      449 704.6    0.8750
+  do nothing                       0      -            -      314 329.8    0.0000
+
+  SLSQP: --formulation constrained, start from q0=0, maxiter 12, --chunk 8;
+  message 'Iteration limit reached'; q = [0,...,23.376 (well 7, y=3.1),...,0],
+  i.e. it finds the cheap single-well basin.  Train mean cost 449 434.46 with the
+  CVaR constraint satisfied.  137 s per gradient versus 10.8 s per forward
+  evaluation, so the two runs are matched in wall clock to 5%.
+
+  The compass on the same archive: q = [9.86, 12.5, 12.5, 12.3, 0.2, 0, 0, 0.2, 0]
+  (six active, 47.56 m3/d), CVaR_G +0.021, train rel 0.950; it sits on one
+  4x12.5 m3/d design for its first four sweeps (49 evals) and gains 2% over the
+  remaining twelve.  The 4x12.5 lattice is what it cannot leave.
+
+READING (this reverses the quick-grid verdict, and only partly)
+--------------------------------------------------------------
+On the cheap grid the gradient was within 0.03% of the compass and slightly
+slower; on the paper grid, at equal wall clock, it descends 17% further and finds
+a design class the compass cannot express.  But it lands 4.7 points lower on
+held-out reliability (0.875 vs 0.953, Wilson [0.807,0.922] vs [0.902,0.978]),
+because at alpha*M=2 the training tail is two scenarios and the gradient follows
+that tail exactly.  So the honest statement is not "the gradient does not help"
+but "the gradient optimises the sample, and at this sample size the sample's tail
+is noise".  The cheap basin itself is reliable once the sample is large enough to
+price it: 0.9604 certified at M_train=64 and 0.9722 at M=1024, both on 2048
+held-out scenarios (DOCS/certification.txt).  The budget is better spent on
+scenarios than on optimiser sophistication.
+
 FOOTGUNS
 --------
 * The adjoint systems are transposed advection-diffusion: less diagonally dominant

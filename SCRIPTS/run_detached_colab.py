@@ -75,8 +75,10 @@ os.makedirs({outdir!r}, exist_ok=True)
 log = open(os.path.join({outdir!r}, "run.log"), "w", buffering=1)
 cmd = [sys.executable, "-u", os.path.join(repo, "full3D_colab_run.py")] + shlex.split({args!r})
 print("LAUNCHING", " ".join(cmd), flush=True)
+env = dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
+           OPENBLAS_NUM_THREADS="1")
 p = subprocess.Popen(cmd, cwd=repo, stdout=log, stderr=subprocess.STDOUT,
-                     start_new_session=True)
+                     start_new_session=True, env=env)
 open(os.path.join({outdir!r}, "pid"), "w").write(str(p.pid))
 print("LAUNCHED pid", p.pid, flush=True)
 '''
@@ -241,13 +243,18 @@ def main() -> int:
                     if DONE_MARK in line:
                         done = True
         else:
-            poll_failures += 1
-            print(f"[detached] poll {poll_failures} failed (job keeps running): "
-                  f"{(err or out).strip()[:120]}", flush=True)
-            if poll_failures >= 8:
-                print("[detached] too many poll failures; giving up locally",
-                      flush=True)
+            msg = (err or out).strip()
+            # The VM disappears when the job dies: only that is fatal.  A
+            # poll timeout means the kernel is busy (the job pegs both T4
+            # cores), so keep asking until --max-wait expires.
+            gone = ("No active sessions" in msg
+                    or "Session not found" in msg)
+            if gone:
+                print(f"[detached] session is gone: {msg[:160]}", flush=True)
                 break
+            poll_failures += 1
+            print(f"[detached] poll {poll_failures} returned nothing "
+                  f"(job keeps running): {msg[:120]}", flush=True)
             continue
         if done:
             break

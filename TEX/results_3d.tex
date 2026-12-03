@@ -108,7 +108,7 @@ head constraint as the 2D runs.
   third entry is the failure Section~\ref{sec:3d-wall} is about.}
   \label{tab:3d-presets}
   \footnotesize
-  \setlength{\tabcolsep}{4pt}
+  \setlength{\tabcolsep}{2.5pt}
   \begin{tabular}{@{}lrrrrl@{}}
     \toprule
     preset & cells & $n_{KL}$ & scenarios (tr/te) & wells & test reliability \\
@@ -121,6 +121,8 @@ head constraint as the 2D runs.
     paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
     paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
     paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & $\mathbf{q}^*=\mathbf{0}$: record withdrawn (Sec.~\ref{sec:3d-level3}) \\
+    paperGPU\_2001 & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.898$ (Sec.~\ref{sec:3d-2001}) \\
+    paperGPU\_2001\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & abandoned (Sec.~\ref{sec:3d-2001}) \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1069,6 +1071,206 @@ the adjoint and the solver has to accept a black-box gradient. That is what SLSQ
 does here. The model-based route only becomes the right one if the transport
 equations are written into the NLP and solved with the adjoint supplying the
 Jacobian, which is a different program from this one.
+
+\section{Remediating a plume that already exists}
+\label{sec:3d-2001}
+
+Every run so far shares one feature that is easy to overlook: the source leaks
+\emph{during} the optimization horizon. The plume grows, the wells chase it, and
+the policy that comes out is as much a decision about where to stand as about
+how hard to pump. The problem studied in this section removes that feature. A
+contaminant is allowed to spread for five years with nobody pumping; at
+remediation time $t=0$ the source is removed and the wells are switched on
+against the field that is already in the aquifer. In the internal notes this is
+the \emph{2001 problem} --- a codename, not a published benchmark: \emph{let it
+spread for years, then try to remove it}.
+
+The change lives in one parameter, \texttt{history\_years}. Setting it to $5$
+prefixes the horizon with $50$ unpumped transport steps ($5\,\mathrm{yr} /
+36.5\,\mathrm{d} = 50$) with the source active, whose final field becomes the
+initial condition of every scenario; the source is then switched off for the
+remaining $100$ steps, so the remediation horizon stays $3650$~d and the
+compliance window stays its last fifth. The rest of the pipeline --- the design
+plume, the nine-well layout built from it, the archives, the calibration, the
+multi-start compass search and the gates --- is used unchanged, so the
+comparison to the previous sections is a comparison of the same protocol on a
+different initial state. Because the layout is derived from the design plume,
+the wells themselves do move.
+
+\subsection{The constraint had to move, and that is the finding}
+
+The first attempt kept the compliance point where the earlier runs put it, at
+$x=185$~m, and the probe of this instance on the finest grid found $C=0$ at that
+cell in every unpumped realization and no violation anywhere: doing nothing
+complied, so nothing was worth pumping. That is not a search failure, it is a
+statement about the geometry. The measured un-pumped profile of
+this field (Section~\ref{sec:3d-level3}) peaks at $x\approx87.5$~m with
+$C\approx472$~mg/L and is numerically zero for every $x\ge112$~m: the mobile
+plume discharges downstream long before it reaches $x=185$~m. A monitoring point
+placed past the end of the plume cannot constrain anything.
+
+The constraint was therefore replaced by a monitoring \emph{lattice} over the
+measured footprint --- four points in $x$ spanning $45$--$100$~m, three in $y$
+spanning $10$--$90$~m, at the mid-plane depth, twelve record cells in all. On
+that lattice the same instance is not vacuous: at $\mathbf{q}=\mathbf{0}$ the
+worst realization violates by $\mathcal{G}\approx6$ on the GPU grid and by
+$\mathcal{G}\approx150$ on the finest grid of the previous section, and the
+optimizer has a real problem to solve. The lesson generalizes beyond this
+chapter: \emph{a chance constraint is only as meaningful as the set of locations
+it is evaluated at}, and the set that is right for a point source is not right
+for a field that has been spreading for five years.
+
+\subsection{Two cards, one design class}
+
+\begin{table}[t]
+  \centering
+  \caption{The 2001 problem on the GPU grid ($64\times32\times16$, five-year
+  history, twelve-point compliance lattice, three multi-starts). Costs in the
+  units of the paper preset; $\tau$ is the mean cleanup time over the
+  horizon of $3650$~d.}
+  \label{tab:3d-2001}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    & A100 float64 & T4 float32 \\
+    \midrule
+    penalized objective $f^*$      & $649\,731$ & $651\,202$ \\
+    $\mathbf{q}^*$ (m$^3$/d)       & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,15.23,0,0,0,0,50,10.94]$ \\
+    total pumping                  & $76.17$ & $76.17$ \\
+    active wells                   & $4$ & $3$ \\
+    seconds per evaluation         & $5.3$ & $6.8$ \\
+    evaluations                    & $1023$ & $789$ \\
+    wall clock (s)                 & $4382$ & $6449$ \\
+    train reliability ($M=64$)     & $0.9688$ & $0.9688$ \\
+    test reliability ($M=128$)     & $0.8984$ & $0.8984$ \\
+    test mean $J$                  & $644\,915$ & $644\,920$ \\
+    \quad pump / treat / residual  & $278\,027 / 355\,518 / 9\,047$ & $278\,027 / 355\,511 / 9\,051$ \\
+    mean cleanup $\tau$ (d)        & $2300$ & $2308$ \\
+    \midrule
+    no pumping: $\mathbb{E}[J]$    & $149\,874$ & $149\,872$ \\
+    no pumping: reliability        & $0.1016$ & $0.1016$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:3d-2001} reports both cards. Four readings, in order of how much
+they cost to get wrong.
+
+\emph{The policy needs a lot of water, and one well hits the ceiling.} The
+optimum moves $76.17$~m$^3$/d, $38\%$ of the $200$~m$^3$/d plant capacity with
+the cap respected, and in both solutions well~7 --- the easternmost well, at
+$x=133.6$~m and already downstream of the plume's mass --- sits exactly at the
+per-well limit of $50$~m$^3$/d. The well field is not the one of the previous
+sections: it is a hexagon around the five-year field, spanning $x=64$--$134$~m
+and $y=28$--$76$~m, because the design plume the layout is built from has
+already moved. What the optimum does with it is the geometric preference the
+point-source runs showed (Section~\ref{sec:3d-gpu}), for a different reason:
+the plume now straddles the field, so the money goes to the wells that
+intercept its mobile front rather than to the ones over its source.
+
+\emph{Treatment, not pumping, is the cost.} Of the $644\,915$ of expected cost,
+$278\,027$ is pumping and $355\,518$ is treatment --- the energy paid to lift and
+dispose of contaminated water. Pumping a plume that already exists is expensive
+because the water arriving at the wells is dirty from the first day, unlike the
+point-source runs where the wells mostly pump clean water ahead of the front.
+Cleanup takes $2300$~d of the $3650$~d horizon.
+
+\emph{Doing nothing is cheap and wrong.} Unpumped, the expected cost is
+$149\,874$ --- residual only --- but the field violates the lattice in
+$89.8\%$ of realizations. The policy buys compliance at a factor of $4.3$ in
+expected cost, converting reliability $0.1016$ into $0.8984$. That is the trade
+this problem poses, and unlike Section~\ref{sec:3d-big} the money does buy
+something: the wide box could not reach $0.2$ at full capacity, this one reaches
+$0.90$ at $38\%$ of capacity.
+
+\emph{It still misses the gate.} $0.8984$ is $115$ of $128$ test scenarios, with
+a Wilson interval of $[0.834,\,0.940]$ --- the upper limit sits exactly on the
+$0.94$ gate, so this is the one regime in the chapter where the point estimate
+and the interval agree that the policy is not certified. Per
+Section~\ref{sec:3d-certify} that verdict is provisional at $n=128$; what is not
+provisional is that $76$~m$^3$/d of pumping leaves one realization in ten
+unremediated within the window, on both cards, with the same scenarios.
+
+\subsection{What the two cards say about precision}
+
+The 2001 problem is the cleanest measurement of numerical precision in the
+chapter, because the solution is not a plateau: $f^*$ differs by
+$2.3\times10^{-3}$ relative between float64 and float32, the two total pump
+rates agree to five figures ($76.17$ both), and the test reliability agrees to
+four decimal places. What does \emph{not} agree is the split between wells:
+A100 activates four wells ($13.28$, $0.39$, $50$, $12.5$) and T4 three
+($15.23$, $50$, $10.94$), and the test mean $J$ differs by
+$8.5\times10^{-6}$ relative. So the answer is invariant in its decision-relevant
+coordinates --- how much water, which reliability, what it costs --- and the
+non-uniqueness lives in the flat directions, exactly the structure the marginal
+pricing of Section~\ref{sec:3d-wall} described for the point-source runs. Mixed
+precision is safe for the conclusion and unsafe only for statements about
+individual well rates.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/t2001_a100f64_well_layout.png}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/t2001_a100f64_test_distribution.png}
+  \end{minipage}
+  \caption{The 2001 problem on the GPU grid, A100 run. Left: the field after
+  five unpumped years, with the nine candidate wells; the plume sits in the
+  upstream half of the well field, and the monitoring lattice covers
+  $x\in[45,100]$~m and $y\in[10,90]$~m. Right: the test-set distribution of the
+  penalized objective at the optimum, with the unpumped baseline for scale.}
+  \label{fig:3d-2001-plan}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/t2001_a100f64_convergence.png}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{figs/t2001_t4f32_convergence.png}
+  \end{minipage}
+  \caption{Best value found so far against the number of evaluations, A100
+  float64 (left) and T4 float32 (right). Both cards spend a few dozen
+  evaluations descending three orders of magnitude and the rest of the budget
+  polishing; they stop at objectives that differ by $0.2\%$.}
+  \label{fig:3d-2001-conv}
+\end{figure}
+
+\subsection{The level-3 twin is an infrastructure failure, and is not reported}
+
+The natural next step is the same problem at $128\times64\times32$, where the
+compliance lattice would be resolved instead of smeared. Six launches were made
+and none produced an artifact: the first pair of sessions was reclaimed by the
+backend mid-run, one driver abandoned a live job after eight consecutive
+polling timeouts, another lost its streaming connection, and the last attempt
+reached \texttt{archives ready} in $342$~s, answered one poll with a timeout,
+and found the session purged on the next. What those attempts did measure before
+each loss is consistent with the table above --- a zero start reporting
+$\mathcal{G}$ of order $150$~mg/L, a capacity start reaching
+$f=1.07\times10^{6}$ at $175$~m$^3$/d with all nine wells active --- so the
+\emph{regime} reproduces, the specific policy does not, and no policy claim is
+made from it. The run is recorded as failed infrastructure in the operations
+notes rather than as a result, and a retry would have to be split per start so
+that a loss costs seventy minutes instead of four hours.
+
+\subsection{What this section establishes}
+
+Three things, and it is worth separating them. The formulation works: an initial
+field, a removed source and a monitoring lattice over the footprint produce a
+well-posed remediation problem on both cards, with the same decision-relevant
+answer to five figures. The constraint placement is the modelling decision that
+matters: the same instance is vacuous or demanding depending on where the lattice
+is, and no amount of optimization recovers a constraint that monitors empty
+water. And the reliability gate is not cleared: $76$~m$^3$/d, treatment-dominated
+and cap-limited, converts a $10\%$ compliant aquifer into a $90\%$ one, which is
+a real improvement and short of what the thesis asked for.
 
 \section{What the plume movie shows}
 

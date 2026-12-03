@@ -72,6 +72,12 @@ JOBS = [
     # the SAME held-out seeds as the M=64/M=256 paper policies, so the basin
     # comparison is paired scenario by scenario.
     ("paper_1well_m1024", "run_paper_m1024",        2048, 4),
+    # The 2001 problem (initial field + compliance lattice), both cards. The
+    # runs report 0.8984 on 128 test scenarios on both cards; here is what that
+    # number is worth at ten times the sample. Same held-out seeds as the
+    # paperGPU policies above, so the comparison is paired.
+    ("paperGPU_2001_t4",   "run_paperGPU_2001_t4f32",  1024, 4),
+    ("paperGPU_2001_a100", "run_paperGPU_2001_a100f64", 1024, 4),
 ]
 
 SEED0 = 600000  # disjoint from training seeds (1000...) and test seeds (500000...)

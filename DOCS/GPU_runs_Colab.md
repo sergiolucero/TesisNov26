@@ -511,3 +511,39 @@ than ~4 h; keep the single-threaded launch; and treat only a downloaded zip as a
 result — a streamed `f` value is a note. Also expect the budget clamp to be
 optimistic: calibration said 84.9 s/eval (400 -> 49 evals per start) while
 sweeps actually ran at 116-152 s/eval once wells were active.
+
+### 9b. Re-scoring the 2001 policies (2026-12-03)
+
+The 2001 problem (initial field from a five-year history, twelve-point compliance
+lattice) reported `0.8984` on 128 test scenarios on both cards, with a Wilson
+upper bound of exactly `0.940` — an interval that could not decide. Its two
+policies were added to the GPU certifier's baked SPEC and re-scored on 1024 fresh
+scenarios per card (T4 seeds 602048+, A100 603072+, disjoint from the earlier
+600000-602047 range):
+
+| policy | card | rel (n=1024) | Wilson 95% | s/scen | mean J |
+| :--- | :--- | ---: | :--- | ---: | ---: |
+| `paperGPU_2001_t4` | T4 f32 | 0.8945 (916) | [0.8742, 0.9119] | 0.354 | 644 949 |
+| `paperGPU_2001_t4` | A100 f64 | 0.9004 (922) | [0.8805, 0.9173] | 0.254 | 644 971 |
+| `paperGPU_2001_a100` | T4 f32 | 0.8965 (918) | [0.8763, 0.9137] | 0.357 | 644 940 |
+| `paperGPU_2001_a100` | A100 f64 | 0.9023 (924) | [0.8826, 0.9190] | 0.252 | 644 963 |
+
+Pooled over both cards (n=2048): `0.8975 [0.8836, 0.9099]` and
+`0.8994 [0.8856, 0.9117]`. Both intervals lie **entirely below 0.94**, which makes
+the 2001 policy the one pumping design in this record whose failure is certified
+rather than merely observed. It is also the rare case where the 128-scenario
+point estimate was accurate to half a point — the small sample was lucky, not
+wrong; what it could not do was resolve a four-point margin.
+
+Launched by `out3d_colab/cert2001_t4.bat` and `cert2001_a100.bat` (8 attempts each,
+120 s apart); both provisioned on the first try this time (T4 `run-6c7dcb`,
+A100 `run-93743b` — a real A100 was granted) and finished in 732 s and 522 s.
+dtype is again not the story: the cards differ by 0.6 pt with overlapping
+intervals, and mean cost agrees to `2e-5`.
+
+Footgun (third variant of the Windows-path class): a Windows-style `--out` makes
+the VM create ONE directory whose name contains the backslash, so the download
+path must keep that backslash and use forward slashes after it —
+`colab download 'content/out3d_colab\certify_2001_t4/certify_results.zip' …` —
+and the local destination directory must already exist or the CLI fails locally
+with `[Errno 2] No such file or directory`.

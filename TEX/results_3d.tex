@@ -121,7 +121,7 @@ head constraint as the 2D runs.
     paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
     paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
     paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & $\mathbf{q}^*=\mathbf{0}$: record withdrawn (Sec.~\ref{sec:3d-level3}) \\
-    paperGPU\_2001 & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.898$ (Sec.~\ref{sec:3d-2001}) \\
+    paperGPU\_2001 & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.898$: certified fail (Sec.~\ref{sec:3d-2001}) \\
     paperGPU\_2001\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & abandoned (Sec.~\ref{sec:3d-2001}) \\
     \bottomrule
   \end{tabular}
@@ -1184,21 +1184,31 @@ this problem poses, and unlike Section~\ref{sec:3d-big} the money does buy
 something: the wide box could not reach $0.2$ at full capacity, this one reaches
 $0.90$ at $38\%$ of capacity.
 
-\emph{It still misses the gate.} $0.8984$ is $115$ of $128$ test scenarios, with
-a Wilson interval of $[0.834,\,0.940]$ --- the upper limit sits exactly on the
-$0.94$ gate, so this is the one regime in the chapter where the point estimate
-and the interval agree that the policy is not certified. Per
-Section~\ref{sec:3d-certify} that verdict is provisional at $n=128$; what is not
-provisional is that $76$~m$^3$/d of pumping leaves one realization in ten
-unremediated within the window, on both cards, with the same scenarios.
+\emph{It still misses the gate, and now we can say so with confidence.} At
+$n=128$ the policy scores $0.8984$ --- $115$ of $128$ test scenarios --- and the
+Wilson interval $[0.834,\,0.940]$ has its upper limit sitting exactly on the
+$0.94$ gate, so that sample alone could not decide. Re-scoring both policies on
+$2048$ fresh scenarios (Section~\ref{sec:3d-certify}, $1024$ per card, pooled)
+settles it: the policy the A100 search returned measures
+$0.8975$ with interval $[0.8836,\,0.9099]$, the one the T4 search returned
+$0.8994$ with $[0.8856,\,0.9117]$. Both intervals lie entirely below the gate,
+which makes this the one pumping design in the chapter whose failure is
+\emph{certified} rather than merely observed --- the counterpart, at
+$76$~m$^3$/d of effort, of the wide box's $0.196$ at full capacity. And the two
+sample sizes agree: unlike the earlier point-source rows, where $128$ scenarios
+were misleading by up to five points in both directions, these estimates were
+within half a point of the large-ensemble value. A point estimate can be lucky;
+it is the interval that was uninformative.
 
 \subsection{What the two cards say about precision}
 
 The 2001 problem is the cleanest measurement of numerical precision in the
 chapter, because the solution is not a plateau: $f^*$ differs by
 $2.3\times10^{-3}$ relative between float64 and float32, the two total pump
-rates agree to five figures ($76.17$ both), and the test reliability agrees to
-four decimal places. What does \emph{not} agree is the split between wells:
+rates agree to five figures ($76.17$ both), and at $n=2048$ the reliability
+agrees to within six tenths of a point ($0.8975$ versus $0.8994$, intervals
+overlapping), while the per-scenario mean cost agrees to
+$2\times10^{-5}$. What does \emph{not} agree is the split between wells:
 A100 activates four wells ($13.28$, $0.39$, $50$, $12.5$) and T4 three
 ($15.23$, $50$, $10.94$), and the test mean $J$ differs by
 $8.5\times10^{-6}$ relative. So the answer is invariant in its decision-relevant

@@ -870,6 +870,19 @@ server"); jobs write results only at the end, so they were relaunched from
 scratch.  The orchestrator now rebuilds its argv per attempt and attaches
 (--attach) instead of relaunching when the remote job is alive.
 
+THE 2001 POLICY IS CERTIFIED BELOW THE GATE (n=2048)
+The paperGPU 2001 twin reported 0.8984 on 128 test scenarios on both cards, with
+a Wilson upper bound of exactly 0.940 -- undecidable. Re-scored on the GPU
+certifier (1024 fresh scenarios per card, T4 seeds 602048+, A100 603072+):
+paperGPU_2001_t4 0.8945 (T4) / 0.9004 (A100); paperGPU_2001_a100 0.8965 / 0.9023.
+Pooled n=2048: 0.8975 [0.8836, 0.9099] and 0.8994 [0.8856, 0.9117] -- both
+intervals ENTIRELY below 0.94, so the 2001 policy is the one pumping design whose
+failure is certified rather than observed. Cost agrees to 2e-5 across dtypes and
+the cards differ by 0.6 pt, so dtype is again not the story. Here the 128-scenario
+point estimates were accurate to half a point: a small sample can be lucky, which
+is why the interval is the deliverable, not the point. Detail:
+DOCS/certification.txt, DOCS/GPU_runs_Colab.md section 9b.
+
 THE LEVEL-3 2001 TWIN WAS ABANDONED (2026-12-03, six attempts, no artifacts)
 The paperGPU twin above is the 2001 result: dtype-invariant across T4 f32 and
 A100 f64 to five figures, test reliability 0.8984 on both, gate not cleared.

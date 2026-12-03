@@ -81,6 +81,34 @@ constraints certified from small out-of-sample sets must be reported with
 intervals**, and a gate that only clears as a point estimate should be labelled
 "encouraging", not "certified".
 
+### 1.5 A chance constraint monitors a set of locations, not a point
+
+Moving the plume's history changes where the constraint has to be evaluated, and
+nothing in the optimizer notices if that is wrong. In the "2001" problem a
+contaminant spreads for five unpumped years and the source is then removed; the
+compliance point inherited from the point-source chapter sits at $x=185$ m, which
+this plume never reaches --- the measured un-pumped profile peaks at
+$x\approx87.5$ m and is numerically zero beyond $x\approx100$ m --- so doing
+nothing complies and $\mathbf{q}^*=\mathbf{0}$ is the correct answer to a badly
+posed problem. The *same* defect made a full level-3 run's compliance record read
+zero in every scenario. Replacing the point with a $4\times3$ lattice over the
+measured footprint ($x\in[45,100]$ m, $y\in[10,90]$ m) turns the identical
+instance into one where no pumping violates by $\mathcal{G}\approx150$.
+
+What the properly posed problem yields is a policy of $76.17$ m$^3$/d --- $38\%$
+of plant capacity, one well at its limit, treatment dominating the cost, a factor
+of $4.3$ in expected cost over doing nothing --- that converts reliability
+$0.102$ into $0.898$. Re-scored on $2048$ fresh scenarios the policy is
+*certified below* the gate: $0.8975$ with interval $[0.8836, 0.9099]$ for one
+card's policy and $0.8994$ with $[0.8856, 0.9117]$ for the other's, the only
+pumping design in this record whose failure is settled rather than merely
+observed. Two lessons: **a constraint evaluated where the plume is not is not a
+constraint**, and where the plume is must be *measured* --- an extent probe, not
+an assumption --- whenever the source is removed or the history is extended. Also
+worth noting: here the $128$-scenario point estimates happened to be accurate to
+half a point. A small sample can be lucky; that is why the interval, not the
+point, is the deliverable.
+
 ---
 
 ## 2. Computational contributions: where the wall actually is

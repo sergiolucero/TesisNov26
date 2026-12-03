@@ -18,6 +18,7 @@
 \usepackage{lmodern}
 \usepackage{booktabs}
 \usepackage{amsmath}
+\usepackage{amssymb}
 \usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
 
 \newcommand{\mth}{\ensuremath{\,\mathrm{m}^3/\mathrm{d}}}
@@ -156,11 +157,11 @@ meant to govern. The four-well basin would only win for
 $\rho_g\gtrsim2.6\times10^6$.
 
 The basin choice is not an artifact of the training sample either. Re-running the
-search at $M_{	ext{train}}=1024$ --- sixteen times the original --- on the same
+search at $M_{\text{train}}=1024$ --- sixteen times the original --- on the same
 grid, wells and three starts returns the same structure as at $64$ and $256$: one
 dominant well at $25.8\mth$ near the southern boundary plus a token well, certified
 $0.9722$ $[0.9641, 0.9785]$. Only the optimizer's estimate of its own cost moves,
-$455	o459	o464$ thousand, which is in-sample optimism rather than a different
+$455\to459\to464$ thousand, which is in-sample optimism rather than a different
 basin.
 
 The only conclusion that survives the larger ensemble unchanged is the negative
@@ -182,6 +183,33 @@ scenarios) left no policy file, so its status is \emph{uncertified}.
 {\small Float32 (T4) and float64 (A100) agree within sampling noise on every
 policy, with relative differences in mean cost $\le 1.6\times10^{-4}$: at these
 model sizes double precision buys fidelity, not different answers.}
+
+\section*{A plume that already exists: the one certified failure with a policy}
+
+Every run above grows its plume during the optimization horizon. The ``2001''
+problem inverts that: a contaminant spreads for five unpumped years, the source
+is removed at remediation time, and the wells are optimized against the field
+that is already there, with the compliance constraint evaluated on a $4\times3$
+lattice over the measured plume footprint ($x\in[45,100]$\,m,
+$y\in[10,90]$\,m) rather than at the single downstream point, which a five-year
+plume never reaches.
+
+Both cards return the same design class: $76.17$\,\mth\ of pumping, $38\%$ of
+plant capacity, with one well at its $50$\,\mth\ limit, treatment dominating the
+cost ($355\,518$ of $644\,915$) and a mean cleanup of $2300$\,d. Against a
+do-nothing cost of $149\,874$ that is a factor of $4.3$ for a reliability gain
+from $0.102$ to $0.898$.
+
+Re-scored on $2048$ fresh scenarios ($1024$ per card, pooled), the policy is
+\emph{certified} below the gate: $0.8975$ with Wilson interval
+$\wif{0.8836, 0.9099}$ for the policy the A100 search returned, and $0.8994$
+$\wif{0.8856, 0.9117}$ for the T4 one. Both intervals lie entirely under $0.94$.
+Unlike the rows above, the $128$-scenario estimates here were accurate to half a
+point ($0.898$); what they could not do was resolve a four-point margin, and it
+took ten times the sample to turn a coin-flip interval into a verdict. float32
+and float64 again agree within sampling noise ($0.6$ points apart, mean cost to
+$2\times10^{-5}$), so the failure is a property of the policy, not of the
+arithmetic.
 
 \section*{What is excluded, and why}
 

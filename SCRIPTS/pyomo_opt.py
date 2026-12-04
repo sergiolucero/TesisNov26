@@ -110,7 +110,15 @@ _tame_pyomo_getattr()
 # problem setup (same construction as run_torch, at reduced M)
 # ---------------------------------------------------------------------------
 def build(preset: str, m_train: int, m_test: int, dtype: str, device: str,
-          n_wells: int | None = None, seed: int = 0):
+          n_wells: int | None = None, seed: int = 0,
+          flow_chunk: int | None = None):
+    """Build the problem.
+
+    ``flow_chunk`` caps how many scenarios the steady flow solve handles at
+    once.  It is exact (batching only) and it is the memory knob: at 128
+    scenarios the ten unit-rate flow systems are solved for all of them at
+    once, which is ~130 MB of Krylov workspace for nothing.
+    """
     cfg = f3.build_config(preset, {})
     if n_wells is not None:
         cfg["n_wells"] = n_wells
@@ -147,7 +155,8 @@ def build(preset: str, m_train: int, m_test: int, dtype: str, device: str,
     design = f3.TorchArchive3D(grid, aquifer, dummy,
                                f3.sample_scenarios(grid, kl, [9000 + k for k
                                                               in range(5)]),
-                               fwd, device=device, dtype=dtype, label="design")
+                               fwd, device=device, dtype=dtype, label="design",
+                               flow_chunk=flow_chunk or cfg.get("flow_chunk"))
     C = (design.C0.detach().cpu().numpy() if fwd.history_years > 0
          else design.transport(np.zeros((1, 1))).C_final[0].detach().cpu().numpy())
     C2d = C.mean(axis=0).reshape(grid.nz, grid.ny, grid.nx).mean(axis=0)
@@ -161,12 +170,12 @@ def build(preset: str, m_train: int, m_test: int, dtype: str, device: str,
         grid, aquifer, wells,
         f3.sample_scenarios(grid, kl, [cfg["seed_train"] + i for i in range(m_train)]),
         fwd, device=device, dtype=dtype, label="train",
-        flow_chunk=cfg.get("flow_chunk"))
+        flow_chunk=flow_chunk or cfg.get("flow_chunk"))
     test = f3.TorchArchive3D(
         grid, aquifer, wells,
         f3.sample_scenarios(grid, kl, [cfg["seed_test"] + i for i in range(m_test)]),
         fwd, device=device, dtype=dtype, label="test",
-        flow_chunk=cfg.get("flow_chunk"))
+        flow_chunk=flow_chunk or cfg.get("flow_chunk"))
     problem = f3.SAAProblemTorch3D(
         train, cost, q_max=cfg["q_max"], Q_max=cfg["Q_max"], alpha=cfg["alpha"],
         alpha_h=cfg["alpha_h"], rho_g=cfg["rho_g"], rho_h=cfg["rho_h"])
@@ -371,6 +380,8 @@ def main() -> int:
     ap.add_argument("--m-train", type=int, default=40)
     ap.add_argument("--m-test", type=int, default=128)
     ap.add_argument("--n-wells", type=int, default=None)
+    ap.add_argument("--flow-chunk", type=int, default=None,
+                    help="scenarios per steady-flow solve (batching only, exact)")
     ap.add_argument("--iters", type=int, default=3, help="trust-region iterations")
     ap.add_argument("--tr", type=float, default=5.0,
                     help="initial trust radius, m3/d (the compliance response is "
@@ -399,7 +410,7 @@ def main() -> int:
 
     cfg, grid, wells, train, test, cost, problem = build(
         args.grid, args.m_train, args.m_test, args.dtype, args.device,
-        args.n_wells)
+        args.n_wells, flow_chunk=args.flow_chunk)
     n = wells.shape[0]
     T = float(cfg["dt"]) * int(cfg["nsteps"])
     probe = Probe(train, cost, cfg["alpha"])

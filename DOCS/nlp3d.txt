@@ -205,23 +205,25 @@ COLD START FAILS AT THE LARGER SAMPLE (same grid, M_train=128, --q0 implicit zer
   and every gradient now prints a line (J, cvar, reliability, sum_q, seconds) so
   a 45-minute run is observable while it happens.
 
-THE COMPASS AT M=128 DID NOT FIT IN THE BOX
-  Same grid and sample, --compass-evals 200 (pyomo_opt.py, iters 0): reached
-  best 542 012 after 7 sweeps / 88 evaluations (4 414 s) -- the same 4x12.5 design
-  as its M=40 twin (547 578 -> 542 057 at the identical point of the run) -- then
-  died inside bicgstab3d:
+THE M=128 COMPASS IS UNMEASURED, AND THE REASON IS THE BOX
+  Three launches of `pyomo_opt.py --grid paper --m-train 128 --m-test 128
+  --compass-evals 200 --iters 0 --dtype float32` died in the allocator on this
+  workstation, the last after 7 sweeps / 88 evaluations at best 542 012 (the same
+  4x12.5 design the M=40 twin holds at that point):
 
     RuntimeError: DefaultCPUAllocator: not enough memory: you tried to allocate
-    4194304 bytes
+    4194304 / 41943040 / 2621440 bytes
 
-  with 0.5 GB free on the 8 GB box.  A compass evaluates whole M-scenario archives
-  at once, so its peak memory grows with the sample; the chunked adjoint's is set
-  by --chunk (154 MB at chunk 8, independent of M).  That asymmetry is a real
-  advantage of the gradient path at large M, not only a numerical one.
-  Rate note: per-evaluation cost also rises with the design's pumping (20 s/eval
-  at low rates, 30-50 s/eval once four wells are at 12.5 m3/d, and one 13-eval
-  sweep took 2 068 s under memory pressure), so a 200-eval compass at M=128 is a
-  ~2 h run in the best case and an OOM in the worst.
+  Free RAM was 0.5-0.7 GB on an 8 GB machine shared with a browser (Memory
+  Compression ~1.2 GB), i.e. these are NOT method-footprint failures: a 2.6 MB
+  allocation cannot fail because a compass needs a lot of memory.  The compass at
+  M=128 solves the ten unit-rate flow systems for all 128 scenarios at once plus
+  the transport workspace, tens of MB, which this box cannot reliably supply
+  while other work runs.  Adding --flow-chunk 8 (batching only, exact) did not
+  save it.  So the row is unmeasured here, not negative.
+  Rate note: per-evaluation cost still rises with the design's pumping (20 s/eval
+  at low rates, 30-50 s/eval once four wells are at 12.5 m3/d), so a 200-eval
+  compass at M=128 is a ~2 h run even when it fits.
 
 READING (this reverses the quick-grid verdict, and only partly)
 --------------------------------------------------------------

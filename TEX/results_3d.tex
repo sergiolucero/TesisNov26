@@ -1121,19 +1121,36 @@ gradient was optimising the wrong tail because the tail it was given was two
 draws; give it six and it lands, for the same money, on a design $81\,000$
 cheaper than the search's with reliability it cannot be shown to lose.
 
-The compass was run at the same sample size and did not finish, for a reason worth
-recording. After seven sweeps and $88$ evaluations it was at $542\,012$ --- the
-$4\times12.5$ design again, and within $0.01\%$ of its own $M_{\text{train}}=40$
-twin at the same point of the run --- and then the process died in the allocator
-with half a gigabyte free: a compass evaluates whole $128$-scenario archives at
-once, so its memory requirement grows with the sample while the chunked adjoint's
-does not ($154$\,MB, set by the chunk size rather than by $M$). At the point it
-stopped, the compass was $84\,000$ above the gradient's design, and its
-$M_{\text{train}}=40$ twin gained only $2\%$ over the remaining $112$
-evaluations, so the full run would not have closed the gap. The asymmetry is the
-subsection's point stated as a systems fact rather than a numerical one: at this
-sample size the search has to be given more memory than the box has while the
-gradient is happy in a fifth of a gigabyte.
+The compass was run at the same sample size and did not produce a number. Three
+attempts died in the allocator, the last of them after seven sweeps and $88$
+evaluations, with $f=542\,012$ at the final complete sweep: the $4\times12.5$
+design again, and within $0.01\%$ of its $M_{\text{train}}=40$ twin at the same
+point of the run. The failing allocations were $42$\,MB and $2.6$\,MB on an
+$8$\,GB workstation with less than a gigabyte free, so what they establish is a
+limit of this machine and not of the method: a compass solves the ten unit-rate
+flow systems for all $128$ scenarios at once, on top of the transport workspace,
+and the box could not reliably supply even a fraction of a gigabyte (chunking the
+flow solve did not save it). The row is therefore unmeasured here rather than
+negative. What the partial trajectory does say is that the search is following
+the same path it followed at $M_{\text{train}}=40$, point for point, and that its
+twin gained $2\%$ over the remaining $112$ evaluations, so the $84\,000$ by which
+it trailed the gradient's design would not have closed.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.95\linewidth]{figs/opt_paths.png}
+\caption{The two shapes the text argues about, each from its own run log. Left:
+the compass at $M_{\text{train}}=40$ holds one $4\times12.5$\,m$^3$/d design for
+its first $49$ evaluations and then grinds out $2\%$ over the remaining $151$.
+Right: SLSQP with the exact adjoint at $M_{\text{train}}=128$, started in the
+cheap basin, alternates between a design that violates the constraint slightly
+and one that satisfies it exactly, because the empirical CVaR is a mean over six
+fields and therefore has kinks; it becomes feasible at the eighth gradient and
+stops at the ninth. The horizontal dashed line is the constraint. The panels are
+not a head-to-head comparison --- the axes count different units --- but the
+tables above are.}
+\label{fig:3d-opt-paths}
+\end{figure}
 
 One limitation of the constrained formulation came out of the same run and should
 be stated rather than smoothed over. Started from $q=0$ at

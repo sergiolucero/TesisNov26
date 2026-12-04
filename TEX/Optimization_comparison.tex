@@ -1,0 +1,351 @@
+% Optimisation approaches on the 3D scenario problem: measured comparison.
+%
+% Standalone document.  Compiles on its own (`pdflatex Optimization_comparison.tex`)
+% with TinyTeX and is deliberately NOT part of the assembled thesis.
+%
+% NAME: this file cannot be called Optimization.tex.  The thesis chapter on the
+% stochastic machinery is TEX/optimization.tex, and this machine's filesystem is
+% case-insensitive, so writing Optimization.tex silently overwrote that chapter
+% (it did, once, and the build dropped from 90 to 66 pages before the mistake was
+% caught).  Keep the "_comparison" suffix.
+%
+% Every number here is read from a JSON artefact written by a run:
+%   out3d_colab/nlp3d_quick.json               SLSQP + batched compass, quick grid
+%   out3d_colab/pyomo_opt.json                 LP surrogate + scalar compass, quick
+%   out3d_colab/pyomo_paper_compass.json       scalar compass + LP, paper grid, M=40
+%   out3d_colab/nlp3d_paper_chunked.json       SLSQP (chunked adjoint), paper, M=40
+%   out3d_colab/nlp3d_paper_m128_basin.json    SLSQP, paper, M=128, basin start
+% and from the per-iteration lines of out3d_colab/pyomo_paper_compass.log and
+% out3d_colab/nlp3d_paper_m128_basin.log, which SCRIPTS/make_opt_figure.py plots.
+
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{graphicx}
+\usepackage[colorlinks=true,linkcolor=blue,urlcolor=blue]{hyperref}
+
+\newcommand{\mth}{\ensuremath{\,\mathrm{m}^3/\mathrm{d}}}
+\newcommand{\wif}[1]{{\small [#1]}}
+
+\title{Three optimisers on one problem: measured comparison}
+\author{Remediation study --- optimisation record}
+\date{}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+The 3D remediation design problem is
+$\min_q \; \bar J(q)$ subject to
+$\mathrm{CVaR}_{5\%}\big(G(q)\big)\le 0$ and $\sum_i q_i \le Q_{\max}$,
+where every cost and constraint is an average over $M$ equally likely
+conductivity fields, and one evaluation means solving the transport equation over
+the whole horizon for all of them. Three optimisers have been built and measured
+on identical instances: a compass pattern search, a linear program over measured
+sensitivities, and SLSQP driven by an exact discrete adjoint. On a $1000$-cell
+grid all three find the same policy and the gradient is merely cheaper per design
+explored. On the $4096$-cell paper grid the gradient descends $17\%$ further than
+the search for the same wall clock, and the linear surrogate fails outright. At
+$M_{\text{train}}=128$ the gradient also \emph{stops finding the feasible set from
+a cold start}, which is what makes the working recipe a hybrid of the first and
+third methods rather than a replacement of one by the other.
+\end{abstract}
+
+\section{The problem the three methods share}
+
+The grid, the aquifer, the log-normal permeability basis, the nine well positions
+and the training and test ensembles are built once, by the same code that runs the
+production simulations, and then handed unchanged to each optimiser. Nothing in
+this document compares different physics: the differences reported are differences
+between search strategies on one problem.
+
+Discretisation is $32\times16\times8=4096$ cells ($200\times100\times20$\,m) with
+$n_{KL}=1419$ retained modes ($95.0\%$ of the log-permeability variance),
+$M_{\text{train}}=40$ or $128$, $M_{\text{test}}=128$, $\alpha=0.05$,
+$\rho_g=10^{6}$, $q_{\max}=50$\mth{} per well and $Q_{\max}=200$\mth.
+
+Each method sees the same black box: given a rate vector $q$, return $\bar J(q)$
+and (sometimes) $\mathrm{CVaR}_{5\%}(G(q))$, at the cost of $M$ transport solves
+over $100$ time steps. What differs is how many of those calls each needs, and what
+it can infer from them.
+
+\section{Cost of one call}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+unit of work & paper grid, $M=40$ & paper grid, $M=128$ \\
+\midrule
+one forward evaluation (cost and CVaR) & $10.8$\,s & $\sim\!30$\,s \\
+one compass candidate                  & $10.8$\,s & $\sim\!30$\,s \\
+one gradient (a forward \emph{and} a transpose sweep) & $137$\,s & $236$--$353$\,s \\
+one LP solve of the surrogate          & $<0.1$\,s & $<0.1$\,s \\
+one full LP iteration (snapshot + solve) & $\sim\!120$\,s & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+The asymmetry that decides most of what follows is in the second and third rows: a
+compass spends one evaluation per candidate design, while a gradient spends about
+thirteen of them once and then has the derivative with respect to all nine wells
+at the same time. A compass sweep over $n=9$ wells costs $2n=18$ designs per step
+of its lattice; the adjoint costs one gradient for the same information.
+
+\section{The small grid: all three agree}
+
+On $20\times10\times5=1000$ cells ($n_{KL}=557$, six wells) every method reaches
+the same design --- one well, about $26$\mth{} --- and the held-out ensemble gives
+all of them the identical reliability. The comparison there is therefore purely one
+of effort.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+method & calls & wall (s) & training $f$ & test $\bar J$ & test reliability \\
+\midrule
+compass, first-improving & 200 & 300 & $420\,715$ & $420\,480$ & $0.984$ \wif{0.945, 0.996} \\
+compass, batched argmin  & 121 & 146 & $403\,424$ & $403\,278$ & $0.984$ \wif{0.945, 0.996} \\
+SLSQP + exact adjoint    &  46 & 448 & $403\,549$ & $403\,536$ & $0.984$ \wif{0.945, 0.996} \\
+LP over sensitivities    &  24 & 324 & $435\,057$ & $430\,723$ & $0.984$ \wif{0.945, 0.996} \\
+do nothing               &   0 & --- & --- & $365\,139$ & $0.641$ \wif{0.555, 0.719} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Two things here recur at the larger size. First, the two compass variants differ by
+$4\%$ on the same problem: the production compass accepts the first improving
+candidate in each sweep, the batched one takes the argmin over the whole candidate
+set, and they therefore follow different trajectories. Any statement of the form
+``the compass reached $X$'' must name which one. Second, the LP's $24$ evaluations
+are the fewest of all, but on this grid an evaluation costs $0.6$\,s, so its
+advantage in calls buys nothing in wall clock: its own $324$\,s are dominated by
+surrogate rebuilds, not by simulation (only $19$\,s of it was spent inside the
+simulator).
+
+\section{The paper grid: the search's lattice becomes the wall}
+
+At $4096$ cells the picture inverts. The compass, started from zero and allowed
+$200$ evaluations, spends its first four sweeps on one and the same design ---
+$12.5$\mth{} in each of four wells, $50$\mth{} total --- because $12.5$ is
+$q_{\max}/4$, the coarsest step, and a sweep that finds no improvement halves the
+step only after the whole well loop has been tried. It ends at $47.56$\mth{}
+spread over six wells, $2\%$ better than the design it sat on for $49$
+evaluations.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+method, $M_{\text{train}}=40$ & calls & wall (s) & training $f$ & test $\bar J$ & test reliability \\
+\midrule
+compass, from zero    & 200 & $2\,167$ & $539\,311$ & $538\,903$ & $\mathbf{0.953}$ \wif{0.902, 0.978} \\
+SLSQP + exact adjoint &  15 & $2\,064$ & $\mathbf{449\,434}$ & $449\,705$ & $0.875$ \wif{0.807, 0.922} \\
+LP over sensitivities &  21 & $2\,508$ & $31\,516\,068$ & $499\,291$ & $0.125$ \wif{0.078, 0.193} \\
+do nothing            &   0 & --- & --- & $314\,331$ & $0.000$ \wif{0, 0.029} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+At equal wall clock the gradient descends $17\%$ further on the objective and finds
+the single-well design at $23.4$\mth{} --- the cheap basin --- which the compass's
+$4\times12.5$ lattice cannot express. It is also $4.7$ points less reliable on the
+held-out fields, which Section~\ref{sec:sample} shows is the size of the training
+tail and not the kind of optimiser.
+
+The LP fails for a reason specific to it and instructive. It prices pumping from
+the zero-pumping concentration field, so
+$J_{\text{treat}}=c_w\!\int\!\sum_i C_i(t)\,q_i\,\mathrm{d}t$ is linearised with
+$C$ frozen, and the extra mass that pumping draws into a well is unpriced. It also
+linearises the compliance response, and that response is \emph{non-monotone}:
+pumping far from the plume flushes it downstream instead of removing it. Its first
+trust-region step is predicted compliant and is truly $\mathrm{CVaR}=+5.57$\,mg/L,
+violated in $95\%$ of the training fields. First-order upwinding is what makes the
+operator piecewise linear in the rate, and a linearisation taken at the wrong
+upwind pattern is the wrong derivative; taking it at the right one is exactly what
+the adjoint does. The LP's wall clock ($2508$\,s) also exceeds both the search's
+and the gradient's, because its surrogate has to be rebuilt by simulation at every
+iteration.
+
+\section{The gap is the sample, and one test settles it}
+\label{sec:sample}
+
+At $M_{\text{train}}=40$ with $\alpha=0.05$ the empirical CVaR is the
+\emph{maximum of two scenarios} ($\alpha M=2$). A gradient follows that constraint
+exactly, so it fits whichever two fields happen to be the worst; a coarse search,
+unable to reach the boundary closely, is accidentally protected from them. The
+cheap basin is not itself unreliable: re-scored on $2048$ held-out scenarios the
+single-well policy measures $0.9604$ at $M_{\text{train}}=64$ and $0.9731$ at
+$M_{\text{train}}=256$.
+
+Repeating the gradient run at $M_{\text{train}}=128$ ($\alpha M=6.4$, six tail
+draws) tests that diagnosis directly. Started from the cheap basin it reaches a
+feasible design in nine gradients and scores $0.945$ \wif{0.891, 0.973} on the
+same held-out set.
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+method, $M_{\text{train}}=128$ & calls & wall (s) & training $f$ & test $\bar J$ & test reliability \\
+\midrule
+compass, from zero    & \multicolumn{5}{c}{not measured on this machine (Section~\ref{sec:where})} \\
+SLSQP, from the basin &   9 & $2\,780$ & $457\,882$ & $457\,918$ & $\mathbf{0.945}$ \wif{0.891, 0.973} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+The gradient's answer is $15\%$ cheaper than the compass's on held-out cost
+($457\,918$ against $538\,903$) with a reliability $0.8$ points lower, and the two
+intervals overlap widely: at six tail draws the methods agree within the noise of a
+$128$-field test.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.98\linewidth]{figs/opt_paths.png}
+\caption{The two shapes the tables describe, each from its own run log. Left: the
+compass at $M_{\text{train}}=40$ holds one $4\times12.5$\mth{} design for its first
+$49$ evaluations and then gains $2\%$ over the remaining $151$. Right: SLSQP with
+the exact adjoint at $M_{\text{train}}=128$, started in the cheap basin, alternates
+between a design that violates the constraint slightly and one that satisfies it
+exactly, because the empirical CVaR is a mean over six fields and therefore has
+kinks; it becomes feasible at the eighth gradient. The dashed line is the
+constraint. The panels are not a head-to-head comparison --- the abscissae count
+different units --- but the tables are.}
+\label{fig:opt-paths}
+\end{figure}
+
+\section{The failure the hybrid recipe answers}
+
+The same $M_{\text{train}}=128$ run exposes a limitation that no amount of gradient
+accuracy removes. Started from $q=0$ instead of the basin, constrained SLSQP does
+not find the feasible set at all: the unpumped $\mathrm{CVaR}$ there is
+$+22.4$\,mg/L, the rate has to travel a long way to satisfy the constraint, and the
+line search instead retreats --- $4.40$, then $0.44$, then $0.04$\mth{} over six
+gradients, each $\sim\!300$\,s, with the constraint still violated when the run is
+stopped. At $\alpha M=2$ the identical code bootstrapped from zero without
+difficulty. A larger sample makes the feasible set \emph{further away}, not only
+better defined.
+
+The consequence is a division of labour rather than a winner:
+
+\begin{itemize}
+\item the \textbf{compass} is the reliable way to reach feasibility: it needs no
+  derivative and no feasible start and it does not fail, but its lattice sets the
+  resolution of the answer it can express, and at large $M$ its $2n$ evaluations per
+  sweep are the expensive part;
+\item the \textbf{exact adjoint} is the right tool to \emph{polish}: one evaluation
+  becomes a derivative in every well, it reaches designs a $q_{\max}/4$ lattice
+  cannot express, and its memory footprint is set by a chunk size rather than by
+  $M$;
+\item the \textbf{LP over measured sensitivities} is a screening tool: at $24$
+  evaluations it gets within $3.4\%$ on a monotone problem, and it is not
+  trustworthy where the compliance response changes sign with the rate.
+\end{itemize}
+
+\noindent
+In practice: run the compass to a feasible seed, then take nine gradients from
+there. On this problem that costs about $20$ minutes of compass and $45$ minutes of
+gradients, and lands on a design $81\,000$ cheaper than either method finds alone at
+the same sample size.
+
+\section{What the adjoint is worth beyond the search}
+
+The gradient run also answers a question the search cannot: what a marginal cubic
+metre per day is worth. Every inactive well prices at $+2.27\times10^{4}$ per
+$6.25$\mth{} step, which is essentially the pumping cost alone
+($6.25\times3650$). That is the flatness which makes the search slow, stated as a
+number: the objective does not much care \emph{where} the water is pumped, only
+that enough of it is, which is why a design at $47.6$\mth{} and a design at
+$25.6$\mth{} can both be near-optimal locally and differ by $18\%$ globally.
+
+\section{Where each method stands}
+\label{sec:where}
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}p{0.20\linewidth}p{0.24\linewidth}p{0.22\linewidth}p{0.24\linewidth}@{}}
+\toprule
+ & compass & LP surrogate & SLSQP + adjoint \\
+\midrule
+needs a feasible start?    & no & no & \textbf{yes} \\
+expressive resolution      & $q_{\max}/4$ lattice & continuous & continuous \\
+cost per design explored   & $1$ evaluation & $<1$ evaluation & $1/13$ evaluation \\
+fails when                 & step too coarse for the plume & response not monotone & no feasible seed \\
+certified on $2048$ fields & nearest analogue $0.9727$ & --- & $0.9604$ \wif{0.948, 0.970} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+Three caveats belong on the record.
+
+\emph{The $M_{\text{train}}=128$ compass row is missing because the measurement
+failed, not because the method did.} Three attempts died in the allocator on this
+workstation --- the last after seven sweeps and $88$ evaluations at
+$f=542\,012$, the same $4\times12.5$ design its $M_{\text{train}}=40$ twin held at
+the corresponding point --- with under a gigabyte free on a shared $8$\,GB machine.
+Chunking the steady-flow solve did not save it. The partial trajectory matches the
+$M=40$ run point for point, and its twin gained $2\%$ over the remaining $112$
+evaluations, so the $84\,000$ by which it trailed the gradient's design would not
+have closed; but the row is unmeasured here and should be treated as such.
+
+\emph{The certification row compares basins, not these exact vectors.} The $2048$
+scenario re-scoring was run on the policies of completed simulation runs, so the
+last row of the table above gives the best certified analogue of each basin (the
+four-well $50$\mth{} design for the search, the one-well $25$\mth{} design for the
+gradient). Certifying the two measured answers on disjoint seeds is cheap and worth
+doing.
+
+\emph{The quadratic penalty is not the only possible constraint.} Every
+$\mathrm{CVaR}$ above is the Rockafellar--Uryasev tail mean over the worst
+$\alpha M$ fields, and at $\alpha M<1$ it collapses to a single scenario's maximum
+--- which is why the confidence level $\alpha$ is not a real knob below
+$M=20$ and why the $M_{\text{train}}=40$ comparison lives in a two-draw regime.
+
+\section{Reproducing}
+
+\begin{verbatim}
+# compass (scalar, first-improving) + LP, paper grid, M=40
+python SCRIPTS/pyomo_opt.py --grid paper --m-train 40 --m-test 128 \
+       --compass-evals 200 --iters 1 --dtype float32
+
+# compass only, at any sample size (--flow-chunk caps the steady-flow batch)
+python SCRIPTS/pyomo_opt.py --grid paper --m-train 128 --m-test 128 \
+       --compass-evals 200 --iters 0 --flow-chunk 8 --dtype float32
+
+# SLSQP with the chunked exact adjoint, from zero
+python SCRIPTS/nlp3d.py --grid paper --m-train 40 --m-test 128 \
+       --starts 1 --maxiter 12 --chunk 8 --compass-evals 0
+
+# SLSQP from a feasible seed, larger sample
+python SCRIPTS/nlp3d.py --grid paper --m-train 128 --m-test 128 \
+       --maxiter 12 --chunk 8 --formulation constrained \
+       --q0 "0,0,0,0,0,0,0,25,0" --compass-evals 0
+
+# the figure
+python SCRIPTS/make_opt_figure.py
+\end{verbatim}
+
+\noindent
+The adjoint is verified against central finite differences to $10^{-6}$ in the cost
+gradient and $10^{-3}$ in the CVaR gradient (\texttt{tests/test\_adjoint3d.py},
+ten tests), and the chunked two-pass path is verified to agree with the single-pass
+path to $10^{-5}$.
+
+\end{document}

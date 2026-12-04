@@ -40,6 +40,12 @@ def _load(name: str):
 
 pm = _load("plume_movie3d")
 
+# The renderer needs Pillow.  Without it ``make_movie`` still honours its
+# contract (it records the error instead of raising), so only the tests that
+# assert a real picture was drawn have to stand down.
+HAVE_PIL = getattr(pm, "_HAS_PIL", False)
+needs_pil = unittest.skipUnless(HAVE_PIL, "Pillow not installed (no renderer)")
+
 
 def _blob(nz=6, ny=12, nx=24, xc=8.0, yc=6.0, kc=3.0, amp=10.0, sigma=1.6):
     """Gaussian concentration blob, shape (nz, ny, nx)."""
@@ -199,6 +205,7 @@ class TestAlwaysProducesArtifacts(unittest.TestCase):
             self.stacks.append(pm.capture_arrays(
                 np.linspace(0.0, 365.0, 4), frames, meta=_meta()))
 
+    @needs_pil
     def test_movie_writes_gif_and_fields(self):
         art = pm.make_movie(self.stacks[0], self.stacks[1], self.tmp / "ok")
         self.assertIsNone(art.get("error"))
@@ -206,6 +213,7 @@ class TestAlwaysProducesArtifacts(unittest.TestCase):
         self.assertTrue(Path(art["fields"]).exists())
         self.assertEqual(art["n_frames"], 4)
 
+    @needs_pil
     def test_mp4_written_when_ffmpeg_exists(self):
         art = pm.make_movie(self.stacks[0], self.stacks[1], self.tmp / "mp4")
         if shutil.which("ffmpeg"):
@@ -214,6 +222,7 @@ class TestAlwaysProducesArtifacts(unittest.TestCase):
         else:                                          # pragma: no cover
             self.assertIsNone(art.get("mp4"))
 
+    @needs_pil
     def test_encode_falls_back_to_gif_without_ffmpeg(self):
         real = shutil.which
 
@@ -240,6 +249,7 @@ class TestAlwaysProducesArtifacts(unittest.TestCase):
         self.assertTrue((self.tmp / "broken" / "movie3d_error.txt").exists())
         self.assertTrue((self.tmp / "broken" / "fields.npz").exists())
 
+    @needs_pil
     def test_contact_sheet(self):
         art = pm.make_movie(self.stacks[0], self.stacks[1], self.tmp / "sheet")
         self.assertTrue(art.get("contact"))

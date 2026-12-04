@@ -7,6 +7,15 @@ on:
 
 jobs:
   # 1. Gatekeeper: nothing fans out unless the repo is healthy.
+  #
+  # The gate deliberately installs a *small* environment: numpy + scipy +
+  # pyyaml is ~30 s, while `-r requirements.txt` drags in a ~2 GB CPU torch
+  # wheel and turns every push into a coffee break.  run_tests.py therefore
+  # skips the modules whose imports this environment cannot satisfy (torch,
+  # matplotlib, Pillow, Flask) and names them in the log, instead of dying on
+  # the first `import torch`.  --min-tests keeps that skip from silently
+  # swallowing the suite: the local count is 275, so anything below 250 means
+  # something broke rather than stepped aside.
   test:
     runs-on: ubuntu-latest
     steps:
@@ -15,7 +24,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install numpy scipy pyyaml
-      - run: python -u tests/run_tests.py
+      - run: python -u tests/run_tests.py --min-tests 250
 
   # 2. Fan-out: join the tailnet once, then pull on every node.
   sync:

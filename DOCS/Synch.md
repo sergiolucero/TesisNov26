@@ -111,6 +111,20 @@ resolved pip freeze) as run artifacts.
   distribution channel.
 * **When it wins:** always. This is phase 1 and it is cheap.
 
+### B0. What the gatekeeper actually runs today (`.github/workflows/sync.yml`)
+
+The live gate is the cheap version of B: it installs `numpy scipy pyyaml` and
+runs `python -u tests/run_tests.py --min-tests 250`. `run_tests.py` skips any
+test module whose module-level imports the environment cannot satisfy and
+prints the reason (`needs torch`, `needs matplotlib`, `import failed: ...`), so
+the gate exercises 275 of the 401 tests in about a minute instead of installing
+a 2 GB CPU torch wheel. Two guard rails keep that skipping honest: `--min-tests
+250` fails the job when the collected count collapses, and an empty selection
+exits 2 unless `--allow-empty` is passed. `--strict` turns any module skip into
+a failure, which is the mode to use on a full checkout before a release.
+Everything torch-, matplotlib-, Pillow- or Flask-dependent still runs locally
+after `pip install -r requirements.txt` (401 tests).
+
 ### C. Actions → tailnet push
 
 Workflow joins the tailnet with `tailscale/github-action` (OAuth client →

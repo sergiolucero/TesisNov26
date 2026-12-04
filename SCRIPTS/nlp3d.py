@@ -71,6 +71,11 @@ def main() -> int:
                          "penalty: min mean cost + rho_g max(CVaR_G,0)^2")
     ap.add_argument("--compass-evals", type=int, default=200,
                     help="compass baseline budget (0 to skip)")
+    ap.add_argument("--q0", default=None,
+                    help="explicit start, comma-separated m3/d per well; "
+                         "replaces the built-in start set (useful when the "
+                         "constraint is far from satisfied at q=0 and SLSQP "
+                         "cannot find the feasible manifold)")
     ap.add_argument("--chunk", type=int, default=None,
                     help="scenario chunk for the adjoint (2-pass); the memory "
                          "knob that makes the paper grid fit in ~1 GB")
@@ -102,6 +107,14 @@ def main() -> int:
                                 chunk=args.chunk)
         counter["grad"] += 1
         counter["t"] += time.time() - t0
+        if args.formulation == "penalty":
+            shown = float(res["f"][0])
+        else:
+            shown = float(res["J"][0])
+        print(f"  [3d] grad {counter['grad']:3d}  {time.time() - t0:6.1f}s  "
+              f"J {float(res['J'][0]):12.2f}  cvar_G {float(res['cvar'][0]):+8.4f}"
+              f"  rel {float(res['reliability'][0]):.3f}  sum_q "
+              f"{float(np.sum(x)):6.2f}  (target f/J {shown:12.2f})", flush=True)
         last["x"] = np.array(x, dtype=float)
         last["cvar"] = float(res["cvar"][0])
         last["grad_cvar"] = res["grad_cvar"][0].double().cpu().numpy()
@@ -125,11 +138,18 @@ def main() -> int:
         cons.append({"type": "ineq", "fun": constraint_values,
                      "jac": constraint_jac})
     bounds = [(0.0, q_max)] * n_wells
-    starts = [np.zeros(n_wells)]
-    starts.append(np.full(n_wells, 0.5 * q_max))
-    rng = np.random.default_rng(0)
-    for _ in range(max(0, args.starts - 2)):
-        starts.append(rng.uniform(0.0, 0.7 * q_max, n_wells))
+    if args.q0 is not None:
+        q0 = np.array([float(v) for v in str(args.q0).replace(";", ",").split(",")],
+                      dtype=float)
+        if q0.size != n_wells:
+            raise SystemExit(f"--q0 has {q0.size} entries, expected {n_wells}")
+        starts = [np.clip(q0, 0.0, q_max)]
+    else:
+        starts = [np.zeros(n_wells)]
+        starts.append(np.full(n_wells, 0.5 * q_max))
+        rng = np.random.default_rng(0)
+        for _ in range(max(0, args.starts - 2)):
+            starts.append(rng.uniform(0.0, 0.7 * q_max, n_wells))
 
     results = []
     t0 = time.time()

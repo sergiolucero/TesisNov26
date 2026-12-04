@@ -184,6 +184,27 @@ M_test=128, float32, alpha*M=2, same archives and same held-out seeds for both)
   4x12.5 m3/d design for its first four sweeps (49 evals) and gains 2% over the
   remaining twelve.  The 4x12.5 lattice is what it cannot leave.
 
+MEASURED (paper grid, M_train=128, alpha*M=6.4, chunk 8, float32)
+  SLSQP started IN the cheap basin (--q0 0,0,0,0,0,0,0,25,0), maxiter 10:
+    grad 1  q8=25.00  J 455 512.01  cvar +0.0671  train rel 0.977
+    grad 3  q8=25.58  J 457 676.60  cvar +0.0023
+    grad 8  q8=25.60  J 457 754.67  cvar -0.0000
+    final   q8=25.597 J 457 881.68  cvar <= 0      9 grads, 2779.9 s
+    test: mean_J 457 918.27  rel 0.9453 [0.891,0.973]  cvar_G +0.343
+  versus the compass at M=40 (538 903 / 0.953) and SLSQP at M=40 (449 705 / 0.875):
+  15% cheaper than the compass, 0.8 points less reliable, intervals overlapping.
+  So the 4.7-point gap at M=40 was the two-draw tail, not the method.
+
+COLD START FAILS AT THE LARGER SAMPLE (same grid, M_train=128, --q0 implicit zero)
+  At q=0 the unpumped CVaR is +22.4 mg/L, and constrained SLSQP retreats instead
+  of travelling: sum_q 0 -> 4.40 -> 0.44 -> 0.04 -> 0.00 over six gradients, each
+  ~270-350 s, all with cvar still +22.  At alpha*M=2 the same code bootstrapped
+  from zero and reached the basin, so this is a feasibility-manifold problem that
+  grows with the sample, not a bug.  Practical recipe: compass for a feasible
+  seed, adjoint to polish it.  nlp3d.py --q0 lets a run start from any vector,
+  and every gradient now prints a line (J, cvar, reliability, sum_q, seconds) so
+  a 45-minute run is observable while it happens.
+
 READING (this reverses the quick-grid verdict, and only partly)
 --------------------------------------------------------------
 On the cheap grid the gradient was within 0.03% of the compass and slightly

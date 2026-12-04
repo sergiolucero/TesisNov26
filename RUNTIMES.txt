@@ -798,7 +798,20 @@ paper grid (4096 cells, 9 wells, M=40/128, matched wall clock):
   compass (pattern_search)  200 evals  2167 s   f 539 311  test J 538 903  rel 0.953
   SLSQP + adjoint            15 grads  2064 s   f 449 434  test J 449 705  rel 0.875
   do nothing                                     test J 314 330  rel 0.000
-SLSQP q = 23.4 m3/d in ONE well (the cheap basin); compass q = six wells,
+and at M_train=128 (alpha*M=6.4, chunk 8), SLSQP started IN the basin
+(--q0 0,0,0,0,0,0,0,25,0), maxiter 10:
+  SLSQP + adjoint      9 grads  2780 s   f 457 882  test J 457 918  rel 0.945 [0.891,0.973]
+  q* = 25.60 m3/d in one well, 15% cheaper than the compass, 0.8 points less
+  reliable with intervals overlapping -- the 4.7-point gap at M=40 was the
+  two-draw tail, not the method.
+COLD START FAILS AT THE LARGER SAMPLE: from q=0 with alpha*M=6.4 the unpumped
+CVaR is +22.4 mg/L and constrained SLSQP RETREATS (sum_q 4.40 -> 0.44 -> 0.04 ->
+0.00 over six gradients) instead of travelling to the feasible set; at
+alpha*M=2 it bootstrapped from zero fine.  Recipe: compass for a feasible seed,
+adjoint to polish (neither half works alone).  nlp3d.py --q0 starts anywhere and
+each gradient now logs J/cvar/rel/sum_q/seconds.
+
+SLSQP at M=40 q = 23.4 m3/d in ONE well (the cheap basin); compass q = six wells,
 47.6 m3/d, stuck on a 4x12.5 lattice for its first four sweeps.  So at equal wall
 clock the gradient descends 17% FURTHER and finds a design the compass cannot
 express -- and is 4.7 points less reliable on the held-out set.  At alpha*M = 2

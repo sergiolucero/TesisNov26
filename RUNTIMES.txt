@@ -804,6 +804,14 @@ and at M_train=128 (alpha*M=6.4, chunk 8), SLSQP started IN the basin
   q* = 25.60 m3/d in one well, 15% cheaper than the compass, 0.8 points less
   reliable with intervals overlapping -- the 4.7-point gap at M=40 was the
   two-draw tail, not the method.
+THE COMPASS AT M=128 OOM'd: same grid/sample, --compass-evals 200 reached
+542 012 after 7 sweeps / 88 evals (4 414 s) -- the same 4x12.5 design as its M=40
+twin -- then died in bicgstab3d ('DefaultCPUAllocator: not enough memory') with
+0.5 GB free.  A compass evaluates whole M-scenario archives at once, so its peak
+memory grows with the sample; the chunked adjoint's is set by --chunk (154 MB).
+Per-evaluation cost also rises with pumping (20 s/eval at low rates -> 30-50 s/eval
+with four wells at 12.5), so a 200-eval compass at M=128 is ~2 h minimum.
+
 COLD START FAILS AT THE LARGER SAMPLE: from q=0 with alpha*M=6.4 the unpumped
 CVaR is +22.4 mg/L and constrained SLSQP RETREATS (sum_q 4.40 -> 0.44 -> 0.04 ->
 0.00 over six gradients) instead of travelling to the feasible set; at

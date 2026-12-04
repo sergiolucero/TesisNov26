@@ -205,6 +205,24 @@ COLD START FAILS AT THE LARGER SAMPLE (same grid, M_train=128, --q0 implicit zer
   and every gradient now prints a line (J, cvar, reliability, sum_q, seconds) so
   a 45-minute run is observable while it happens.
 
+THE COMPASS AT M=128 DID NOT FIT IN THE BOX
+  Same grid and sample, --compass-evals 200 (pyomo_opt.py, iters 0): reached
+  best 542 012 after 7 sweeps / 88 evaluations (4 414 s) -- the same 4x12.5 design
+  as its M=40 twin (547 578 -> 542 057 at the identical point of the run) -- then
+  died inside bicgstab3d:
+
+    RuntimeError: DefaultCPUAllocator: not enough memory: you tried to allocate
+    4194304 bytes
+
+  with 0.5 GB free on the 8 GB box.  A compass evaluates whole M-scenario archives
+  at once, so its peak memory grows with the sample; the chunked adjoint's is set
+  by --chunk (154 MB at chunk 8, independent of M).  That asymmetry is a real
+  advantage of the gradient path at large M, not only a numerical one.
+  Rate note: per-evaluation cost also rises with the design's pumping (20 s/eval
+  at low rates, 30-50 s/eval once four wells are at 12.5 m3/d, and one 13-eval
+  sweep took 2 068 s under memory pressure), so a 200-eval compass at M=128 is a
+  ~2 h run in the best case and an OOM in the worst.
+
 READING (this reverses the quick-grid verdict, and only partly)
 --------------------------------------------------------------
 On the cheap grid the gradient was within 0.03% of the compass and slightly

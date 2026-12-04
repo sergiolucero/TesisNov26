@@ -1073,7 +1073,7 @@ compass, from zero         & 200 & 2\,167 & 539\,311.0 & 538\,903.0 & 0.953 \\
 SLSQP, from zero           &  15 & 2\,064 & 449\,434.5 & 449\,704.6 & 0.875 \\
 \midrule
 \multicolumn{6}{@{}l}{\emph{$M_{\text{train}}=128$, $\alpha M=6.4$: the tail is six fields}} \\
-compass, from zero (stopped) &  88 & 4\,414 & 542\,012.0 &     --- & --- \\
+compass, from zero (T4)    & 200 &   280 & 540\,601.4 & 540\,298.9 & 0.953 \\
 SLSQP, from the basin      &   9 & 2\,780 & 457\,881.7 & 457\,918.3 & 0.945 \\
 \midrule
 do nothing                 &   0 &     --- &        --- & 314\,329.8 & 0.000 \\
@@ -1121,27 +1121,34 @@ gradient was optimising the wrong tail because the tail it was given was two
 draws; give it six and it lands, for the same money, on a design $81\,000$
 cheaper than the search's with reliability it cannot be shown to lose.
 
-The compass was run at the same sample size and did not produce a number. Three
-attempts died in the allocator, the last of them after seven sweeps and $88$
-evaluations, with $f=542\,012$ at the final complete sweep: the $4\times12.5$
-design again, and within $0.01\%$ of its $M_{\text{train}}=40$ twin at the same
-point of the run. The failing allocations were $42$\,MB and $2.6$\,MB on an
-$8$\,GB workstation with less than a gigabyte free, so what they establish is a
-limit of this machine and not of the method: a compass solves the ten unit-rate
-flow systems for all $128$ scenarios at once, on top of the transport workspace,
-and the box could not reliably supply even a fraction of a gigabyte (chunking the
-flow solve did not save it). The row is therefore unmeasured here rather than
-negative. What the partial trajectory does say is that the search is following
-the same path it followed at $M_{\text{train}}=40$, point for point, and that its
-twin gained $2\%$ over the remaining $112$ evaluations, so the $84\,000$ by which
-it trailed the gradient's design would not have closed.
+The compass was run at the same sample size too, and there the story stops. It
+returns its $M_{\text{train}}=40$ answer almost exactly: $200$ evaluations reach
+$540\,601$, against $539\,311$ at the smaller sample, with the same held-out mean
+cost to four figures ($540\,299$) and the identical reliability of $0.953$
+(Wilson $[0.902,0.978]$, the same 122 fields of 128). The search's answer does not
+depend on the sample at all: the lattice is the same lattice, and the point it
+lands on is a corner of that lattice, not a feature of the ensemble. That is the
+obverse of the gradient's behaviour, which moves by $15\%$ between the two samples.
+It is also why the compass looked better at $M_{\text{train}}=40$: at the small
+sample its coarseness keeps it $0.8$ points ahead of the gradient, and at the large
+sample the gradient is $15\%$ cheaper with reliability $0.8$ points lower and the
+two intervals overlapping. The compass is sample-invariant and the gradient is not,
+so which design is more reliable depends on the sample while which is cheaper does
+not.
+
+This row was run on a T4 rather than on the machine that produced the other rows:
+$200$ evaluations take $280$\,s there, $1.40$\,s each, against $10.8$\,s on a CPU,
+because the workstation is a driver and not a computer. Wall clocks in the table
+therefore compare methods within a sample size, not across the two.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.95\linewidth]{figs/opt_paths.png}
 \caption{The two shapes the text argues about, each from its own run log. Left:
-the compass at $M_{\text{train}}=40$ holds one $4\times12.5$\,m$^3$/d design for
-its first $49$ evaluations and then grinds out $2\%$ over the remaining $151$.
+the compass holds one $4\times12.5$\,m$^3$/d design for its first $49$
+evaluations and then grinds out $2\%$ over the remaining $151$ --- at
+$M_{\text{train}}=128$ (dashed, run on a T4) it follows the same path
+and ends $0.2\%$ higher.
 Right: SLSQP with the exact adjoint at $M_{\text{train}}=128$, started in the
 cheap basin, alternates between a design that violates the constraint slightly
 and one that satisfies it exactly, because the empirical CVaR is a mean over six

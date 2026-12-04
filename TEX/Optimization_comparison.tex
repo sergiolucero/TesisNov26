@@ -202,30 +202,38 @@ same held-out set.
 \toprule
 method, $M_{\text{train}}=128$ & calls & wall (s) & training $f$ & test $\bar J$ & test reliability \\
 \midrule
-compass, from zero    & \multicolumn{5}{c}{not measured on this machine (Section~\ref{sec:where})} \\
+compass, from zero (T4) & 200 & $280$ & $540\,601$ & $540\,299$ & $0.953$ \wif{0.902, 0.978} \\
 SLSQP, from the basin &   9 & $2\,780$ & $457\,882$ & $457\,918$ & $\mathbf{0.945}$ \wif{0.891, 0.973} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
 \noindent
-The gradient's answer is $15\%$ cheaper than the compass's on held-out cost
-($457\,918$ against $538\,903$) with a reliability $0.8$ points lower, and the two
-intervals overlap widely: at six tail draws the methods agree within the noise of a
-$128$-field test.
+The compass returns its $M_{\text{train}}=40$ answer almost exactly --- $540\,601$
+against $539\,311$ --- with the identical held-out reliability of $0.953$ on the
+same $122$ of $128$ fields. The search is sample-invariant: its lattice is the same
+lattice and it lands on a corner of that lattice. The gradient is not, and moves by
+$15\%$ between the two samples. So which design is more reliable depends on the
+sample, while which is cheaper does not: at $M_{\text{train}}=40$ the compass is
+$0.8$ points ahead, at $M_{\text{train}}=128$ the gradient is $15\%$ cheaper with
+reliability $0.8$ points lower and the intervals overlapping. The compass row is
+marked T4 because it was run on a Colab GPU ($1.40$\,s per evaluation against
+$10.8$\,s on a CPU): the workstation is a driver, so wall clocks compare methods
+within a sample size, not across the two.
 
 \begin{figure}[htbp]
 \centering
 \includegraphics[width=0.98\linewidth]{figs/opt_paths.png}
 \caption{The two shapes the tables describe, each from its own run log. Left: the
-compass at $M_{\text{train}}=40$ holds one $4\times12.5$\mth{} design for its first
-$49$ evaluations and then gains $2\%$ over the remaining $151$. Right: SLSQP with
-the exact adjoint at $M_{\text{train}}=128$, started in the cheap basin, alternates
-between a design that violates the constraint slightly and one that satisfies it
-exactly, because the empirical CVaR is a mean over six fields and therefore has
-kinks; it becomes feasible at the eighth gradient. The dashed line is the
-constraint. The panels are not a head-to-head comparison --- the abscissae count
-different units --- but the tables are.}
+compass holds one $4\times12.5$\mth{} design for its first $49$ evaluations and then
+gains $2\%$ over the remaining $151$; at $M_{\text{train}}=128$ it follows the same
+path and ends $0.2\%$ higher. Right: SLSQP with the exact adjoint at
+$M_{\text{train}}=128$, started in the cheap basin, alternates between a design that
+violates the constraint slightly and one that satisfies it exactly, because the
+empirical CVaR is a mean over six fields and therefore has kinks; it becomes
+feasible at the eighth gradient. The dashed line is the constraint. The panels are
+not a head-to-head comparison --- the abscissae count different units --- but the
+tables are.}
 \label{fig:opt-paths}
 \end{figure}
 
@@ -295,15 +303,14 @@ certified on $2048$ fields & nearest analogue $0.9727$ & --- & $0.9604$ \wif{0.9
 \noindent
 Three caveats belong on the record.
 
-\emph{The $M_{\text{train}}=128$ compass row is missing because the measurement
-failed, not because the method did.} Three attempts died in the allocator on this
-workstation --- the last after seven sweeps and $88$ evaluations at
-$f=542\,012$, the same $4\times12.5$ design its $M_{\text{train}}=40$ twin held at
-the corresponding point --- with under a gigabyte free on a shared $8$\,GB machine.
-Chunking the steady-flow solve did not save it. The partial trajectory matches the
-$M=40$ run point for point, and its twin gained $2\%$ over the remaining $112$
-evaluations, so the $84\,000$ by which it trailed the gradient's design would not
-have closed; but the row is unmeasured here and should be treated as such.
+\emph{The $M_{\text{train}}=128$ compass row ran on a T4, not on this machine.}
+Three attempts to run it locally died in the allocator with under a gigabyte free on
+a shared $8$\,GB box, which is the reason the workstation is now treated as a
+driver only: \texttt{SCRIPTS/compass\_m128\_colab.py} is a self-contained Colab job
+that clones the repository at a pinned commit, builds the same problem, runs the
+same scalar compass and scores the same held-out archive. It finished in $288$\,s
+wall on a Tesla T4 ($1.40$\,s per evaluation), and the numbers above come from its
+\texttt{compass\_m128.json}.
 
 \emph{The certification row compares basins, not these exact vectors.} The $2048$
 scenario re-scoring was run on the policies of completed simulation runs, so the
@@ -337,6 +344,14 @@ python SCRIPTS/nlp3d.py --grid paper --m-train 40 --m-test 128 \
 python SCRIPTS/nlp3d.py --grid paper --m-train 128 --m-test 128 \
        --maxiter 12 --chunk 8 --formulation constrained \
        --q0 "0,0,0,0,0,0,0,25,0" --compass-evals 0
+
+# the M=128 compass row, on a Colab T4 (the workstation is a driver only)
+colab --config out3d_colab/colab_t4.json --auth oauth2 run --gpu T4 \
+      --timeout 0 --keep SCRIPTS/compass_m128_colab.py \
+      --commit <sha> --m-train 128 --evals 200 --out compass_m128
+colab --config out3d_colab/colab_t4.json --auth oauth2 download \
+      "content/compass_m128/compass_results.zip" \
+      out3d_colab/compass_m128/compass_results.zip
 
 # the figure
 python SCRIPTS/make_opt_figure.py

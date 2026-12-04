@@ -804,14 +804,17 @@ and at M_train=128 (alpha*M=6.4, chunk 8), SLSQP started IN the basin
   q* = 25.60 m3/d in one well, 15% cheaper than the compass, 0.8 points less
   reliable with intervals overlapping -- the 4.7-point gap at M=40 was the
   two-draw tail, not the method.
-THE M=128 COMPASS IS UNMEASURED ON THIS MACHINE: three launches died in the
-allocator after 7 sweeps / 88 evals at best 542 012 -- the same 4x12.5 design as
-its M=40 twin -- failing on allocations of 42 MB, 4 MB and 2.6 MB with 0.5-0.7 GB
-free on a shared 8 GB box.  A 2.6 MB allocation cannot fail because a compass is
-memory-hungry (it needs tens of MB), so this is machine contention, not method
-footprint; --flow-chunk 8 did not rescue it.  Per-evaluation cost does rise with
-pumping (20 -> 30-50 s/eval once four wells sit at 12.5 m3/d), so a 200-eval
-compass at M=128 is a ~2 h run when it fits.
+THE M=128 COMPASS ROW, RUN ON A COLAB T4 (the workstation is a driver only):
+  SCRIPTS/compass_m128_colab.py clones the repo at a pinned commit, builds the
+  identical paper problem, runs the scalar compass and scores the held-out set.
+  T4 float32: f 540 601.4, 200 evals, 16 sweeps, 280 s of search at 1.40 s/eval
+  (288 s wall), q sum 47.95 over 6 wells, test mean_J 540 298.9, rel 0.9531
+  [0.902,0.978], CVaR_G +0.290.  At M=40 the same code gave f 539 311 / 47.56 /
+  538 903 / 0.9531: the compass is SAMPLE-INVARIANT to 0.24% while the gradient
+  moves 15% between the two samples.  Launcher lessons: `colab run` needs --keep
+  or the VM is gone before the download; `colab download` needs a FILE path, not
+  a directory (a directory gives '[Errno 13] Permission denied'); push the commit
+  before launching.
 
 COLD START FAILS AT THE LARGER SAMPLE: from q=0 with alpha*M=6.4 the unpumped
 CVaR is +22.4 mg/L and constrained SLSQP RETREATS (sum_q 4.40 -> 0.44 -> 0.04 ->

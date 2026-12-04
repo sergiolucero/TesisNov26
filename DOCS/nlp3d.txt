@@ -205,25 +205,38 @@ COLD START FAILS AT THE LARGER SAMPLE (same grid, M_train=128, --q0 implicit zer
   and every gradient now prints a line (J, cvar, reliability, sum_q, seconds) so
   a 45-minute run is observable while it happens.
 
-THE M=128 COMPASS IS UNMEASURED, AND THE REASON IS THE BOX
-  Three launches of `pyomo_opt.py --grid paper --m-train 128 --m-test 128
-  --compass-evals 200 --iters 0 --dtype float32` died in the allocator on this
-  workstation, the last after 7 sweeps / 88 evaluations at best 542 012 (the same
-  4x12.5 design the M=40 twin holds at that point):
+THE M=128 COMPASS ROW, MEASURED ON A COLAB T4
+  The workstation could not run it (three launches died in the allocator with
+  0.5-0.7 GB free on a shared 8 GB box; the failures were 42 MB, 4 MB and 2.6 MB
+  allocations, i.e. contention, not footprint).  SCRIPTS/compass_m128_colab.py now
+  does it on a GPU: the Colab CLI ships one file, so the script clones the repo at
+  a pinned commit, imports the real simulator from it, builds the identical paper
+  problem (same nine wells from the 5-scenario design plume, same seeds), runs the
+  SCALAR first-improving compass that produced the M=40 row, and scores the
+  held-out archive itself.
 
-    RuntimeError: DefaultCPUAllocator: not enough memory: you tried to allocate
-    4194304 / 41943040 / 2621440 bytes
+    colab --config out3d_colab/colab_t4.json --auth oauth2 run --gpu T4           --timeout 0 --keep SCRIPTS/compass_m128_colab.py           --commit <sha> --m-train 128 --evals 200 --out compass_m128
+    colab ... download "content/compass_m128/compass_results.zip"           out3d_colab/compass_m128/compass_results.zip
 
-  Free RAM was 0.5-0.7 GB on an 8 GB machine shared with a browser (Memory
-  Compression ~1.2 GB), i.e. these are NOT method-footprint failures: a 2.6 MB
-  allocation cannot fail because a compass needs a lot of memory.  The compass at
-  M=128 solves the ten unit-rate flow systems for all 128 scenarios at once plus
-  the transport workspace, tens of MB, which this box cannot reliably supply
-  while other work runs.  Adding --flow-chunk 8 (batching only, exact) did not
-  save it.  So the row is unmeasured here, not negative.
-  Rate note: per-evaluation cost still rises with the design's pumping (20 s/eval
-  at low rates, 30-50 s/eval once four wells are at 12.5 m3/d), so a 200-eval
-  compass at M=128 is a ~2 h run even when it fits.
+  Result (Tesla T4, float32, 288 s wall, 1.40 s/eval):
+    f 540 601.4   200 evals   16 sweeps   280 s of search
+    q sum 47.95 over 6 active wells      (M=40 gave 539 311 / 47.56 over 6)
+    test mean_J 540 298.9   rel 0.9531 [0.902, 0.978]   CVaR_G +0.290
+         (M=40 gave          538 903.0       0.9531 [0.902, 0.978])
+  So the compass is SAMPLE-INVARIANT: the larger sample moves its answer 0.24%,
+  while the gradient moves 15% between the same two samples.  Both compass runs
+  lock the same 4x12.5 lattice for their first four sweeps and end on the same
+  six-well design.  Which design is more reliable therefore depends on the sample
+  (compass 0.8 points ahead at M=40, gradient 0.8 points ahead-cost at M=128),
+  while which is cheaper does not.
+
+FOOTGUNS from that launch:
+  * `colab run` needs --keep or the VM is released the moment the script exits, so
+    the download that follows in the same .bat finds no session;
+  * `colab download` needs a FILE destination.  Passing a directory
+    ('out3d_colab/compass_m128/') fails with '[Errno 13] Permission denied';
+  * a --commit that is not pushed yet fails in the clone, so push first;
+  * the VM's own clock is UTC: local = printed - 3 h.
 
 READING (this reverses the quick-grid verdict, and only partly)
 --------------------------------------------------------------

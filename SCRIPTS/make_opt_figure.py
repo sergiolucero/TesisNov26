@@ -29,15 +29,19 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "TEX" / "figs" / "opt_paths.png"
 
 COMPASS_LOG = ROOT / "out3d_colab" / "pyomo_paper_compass.log"
+COMPASS128_LOG = ROOT / "out3d_colab" / "compass_m128.driver.log"
 SLSQP_LOG = ROOT / "out3d_colab" / "nlp3d_paper_m128_basin.log"
 
 IT = re.compile(r"\[opt\] it=(\d+) evals=(\d+) step=([\d.]+) best=([\d.eE+]+)")
 GRAD = re.compile(r"grad\s+(\d+)\s+[\d.]+s\s+J\s+([\d.]+)\s+cvar_G\s+([-+][\d.]+)")
 
 
-def read_compass() -> list[tuple[int, float]]:
+def read_compass(path: Path | None = None) -> list[tuple[int, float]]:
     pts: list[tuple[int, float]] = []
-    for line in COMPASS_LOG.read_text(encoding="utf-8", errors="replace").splitlines():
+    src = path or COMPASS_LOG
+    if not src.exists():
+        return pts
+    for line in src.read_text(encoding="utf-8", errors="replace").splitlines():
         m = IT.search(line)
         if m:
             pts.append((int(m.group(2)), float(m.group(4))))
@@ -55,6 +59,7 @@ def read_slsqp() -> list[tuple[int, float, float]]:
 
 def main() -> int:
     compass = read_compass()
+    compass128 = read_compass(COMPASS128_LOG)
     grads = read_slsqp()
     if not compass or not grads:
         raise SystemExit(f"no data: compass={len(compass)} slsqp={len(grads)}")
@@ -65,14 +70,23 @@ def main() -> int:
     # ---- left: the compass cannot leave its lattice -----------------------
     ev = [p[0] for p in compass]
     bf = [p[1] for p in compass]
-    ax1.plot(ev, bf, "-o", color=ink, ms=3.2, lw=1.4)
+    ax1.plot(ev, bf, "-o", color=ink, ms=3.2, lw=1.4,
+             label=r"$M_\mathrm{train}=40$ (CPU, 10.8 s/eval)")
+    if compass128:
+        ax1.plot([p[0] for p in compass128], [p[1] for p in compass128],
+                 "--s", color=accent, ms=2.6, lw=1.1, alpha=0.9,
+                 label=r"$M_\mathrm{train}=128$ (T4, 1.4 s/eval)")
+        ax1.legend(fontsize=6.2, loc="upper right", frameon=False)
     plateau_end = max(e for e, f in compass if f == compass[0][1])
     ax1.axvspan(0, plateau_end, color=soft, alpha=0.18, lw=0)
     ax1.annotate(f"one design,\n{plateau_end} evaluations",
                  xy=(plateau_end * 0.62, compass[0][1]), xytext=(6, -30),
                  textcoords="offset points", fontsize=7.0, color=ink, ha="left",
                  arrowprops=dict(arrowstyle="-", color=soft, lw=0.8))
-    ax1.annotate(f"{bf[-1]:,.0f} after {ev[-1]} evaluations",
+    end_note = f"{bf[-1]:,.0f} after {ev[-1]} evaluations"
+    if compass128:
+        end_note += "\n" + f"{compass128[-1][1]:,.0f} at $M=128$"
+    ax1.annotate(end_note,
                  xy=(ev[-1], bf[-1]), xytext=(6, 539450),
                  textcoords="data",
                  fontsize=7.0, color=ink, ha="left", va="center",
@@ -80,7 +94,7 @@ def main() -> int:
                                  connectionstyle="angle3,angleA=0,angleB=90"))
     ax1.set_xlabel("simulator evaluations", fontsize=8)
     ax1.set_ylabel("best penalised $f$ found", fontsize=8)
-    ax1.set_title("compass, $M_\\mathrm{train}=40$", fontsize=8.5, color=ink)
+    ax1.set_title("compass at two sample sizes", fontsize=8.5, color=ink)
     ax1.tick_params(labelsize=7)
     ax1.grid(alpha=0.25, lw=0.5)
 

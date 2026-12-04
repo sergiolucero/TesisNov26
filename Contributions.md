@@ -248,6 +248,7 @@ goes the other way, and that is the informative case:
 | :--- | ---: | ---: | ---: | ---: | ---: |
 | compass, $M_{\text{train}}=40$ | 200 evals | 2167 s | 539 311 | 538 903 | **0.953** |
 | SLSQP, $M_{\text{train}}=40$ | 15 grad | 2064 s | **449 434** | 449 705 | 0.875 |
+| compass, $M_{\text{train}}=128$ (T4) | 200 evals | 280 s | 540 601 | 540 299 | **0.953** |
 | SLSQP, $M_{\text{train}}=128$ | 9 grad | 2780 s | 457 882 | **457 918** | 0.945 |
 
 Matched wall clock, $17\%$ better on the objective, $4.7$ points worse where it is
@@ -258,7 +259,15 @@ $\alpha M=2$ the sample's tail is two fields.** A coarse search is not smarter, 
 is protected by its own resolution from a constraint that forty scenarios cannot
 define.
 
-The third row is the diagnosis tested. Re-run with $\alpha M=6.4$ (six tail draws
+The compass row at $M_{\text{train}}=128$ was measured on a Colab T4, not on
+this workstation, and it is the control the other three rows needed:
+quadrupling the sample moves the search's answer by $0.24\%$ and leaves its
+reliability at the same $122$ of $128$ fields, while the gradient moves $15\%$
+between the same two samples. The search is sample-invariant and the gradient
+is not, so which design is more reliable depends on the sample while which is
+cheaper does not.
+
+The row before it is the diagnosis tested. Re-run with $\alpha M=6.4$ (six tail draws
 instead of two), the same gradient lands on $25.60$\,m$^3$/d in one well for
 $457\,918$ at reliability $0.945$ $[0.891,0.973]$: $15\%$ cheaper than the
 compass, $0.8$ points less reliable, intervals overlapping. The $4.7$-point gap at
@@ -292,181 +301,6 @@ Four lessons, in order of how much they cost to learn:
    feasible seed, adjoint to polish it. Neither half does that alone --- the
    compass cannot express the $25.6$\,m$^3$/d single-well design, and the
    gradient cannot find it from cold.
-
-Where the adjoint does pay immediately is pricing and scale. It gives the marginal
-cost of pumping at every well for one forward run: $+2.27\times10^{4}$ per
-$6.25$\,m$^3$/d step on any inactive well, essentially the pumping cost alone,
-which is the flatness that makes the search slow stated quantitatively. And it is
-what made a paper-grid run possible at all: the whole-ensemble transpose sweep
-holds $131$\,MB of fields before any solver workspace, which is why it died twice
-in the allocator on an 8\,GB machine; the adjoint now walks scenarios in chunks of
-eight in two passes — tail statistics over all forty scenarios first, then
-frozen-weight gradients per chunk — for $154$\,MB peak and gradients unchanged to
-$10^{-5}$.
-
----
-
-## 3. Where this points
-
-- **Adaptive / two-stage decisions.** A here-and-now design cannot adapt; a
-  two-stage recourse formulation (re-tune rates after observing the plume)
-  quantifies the *value of the stochastic solution* (VSS) and the *value of
-  perfect information* (EVPI) [6]. This project implements the two-stage model
-  (`stoch/recourse.py`: transport spliced at `t_obs`, physics and cost model
-  shared with the one-stage path) and two solvers: progressive hedging
-  (`stoch/pha.py`) and a coupled block-coordinate reference. Three facts, all
-  measured at smoke scale (12x6, 4 wells, 5 scenarios, T = 730 d, observation at
-  40% of the horizon): (i) with `q2 = q1` the spliced transport reproduces the
-  single segment exactly (rel. difference 0, ledger ~1e-17), so segmentation
-  adds no error; (ii) on the *one-stage* model PH is a parity harness - it
-  converges to consensus and lands 3.5% above the direct optimum, more expensive
-  because the direct point sits exactly on the constraint boundary - and by
-  construction it cannot do better, since there is nothing to decompose;
-  (iii) VSS = 3.3% (78 287 vs 80 948), EVPI = -0.3%, i.e. wait-and-see is not
-  resolvable at this sample size. Sweeping the configuration
-  (`SCRIPTS/pha_sweep.py`, table in `DOCS/pha_sweep_summary.txt`) adds two
-  lessons that outlive the number. First, the value of adaptation is a property
-  of the **monitoring plan**, not of the aquifer: it doubles when the observation
-  moves from 20% to 40% of the horizon (2.14% -> 3.29%) and saturates there
-  (3.24% at 60%), because early on the plume carries little information about
-  which realization is running. Second, at M=5 the rows for alpha=0.05 and
-  alpha=0.20 agree to the last digit, and that is arithmetic, not a bug: for
-  `alpha*M <= 1` the empirical CVaR *is* the worst scenario (the
-  Rockafellar-Uryasev weights collapse onto a single sample), so every
-  `alpha <= 1/M` poses the same worst-case problem. A "95% confidence" claim on
-  five or ten scenarios is therefore a statement about the worst scenario in the
-  ensemble, not about a quantile - and it is the same degeneracy that defeats the
-  decomposition, whose tail is one scenario wide. The open item is a decomposition that
-  converges for `alpha*M < 1`, where the empirical CVaR is a single-scenario
-  maximum: the frozen-weight augmented Lagrangian oscillates there (CVaR ~ +35,
-  kappa escalating), which is why the reported VSS comes from the coupled
-  reference. The benchmark-scale VSS remains the natural next experiment, and it
-  is the quantity operators actually care about.
-
-- **Larger samples and variance reduction.** Every overfitting failure above
-  traces to $\alpha M$ being small. The fix is more scenarios or
-  variance-reduced tail estimators [5]; either is a change to the *estimation*, not
-  the optimizer. Our own experiment confirms the direction and its limit: quadrupling
-  $M_{\text{train}}$ from 64 to 256 (αM from 3.2 to 12.8 tail draws) moves the
-  one-well policy from 0.914 to 0.945 on the 128-scenario test set, but does *not*
-  switch the optimizer to the robust 4-well basin, and at 2048 scenarios the two
-  designs are 0.9604 and 0.9731 — overlapping intervals. More data sharpens the
-  tail estimate; it did not close a reliability gap that existed.
-
-- **A reliability gate needs a test set big enough to resolve it.** The 0.94 gate
-  was checked against 128 scenarios, where a Wilson interval spans about ±5 points —
-  wider than the two-point margin being tested. Re-scoring five policies on 2048
-  held-out scenarios each (T4 f32 and A100 f64 in parallel, disjoint seed ranges,
-  40 min per card) certified four of them and refuted the arithmetic of three
-  published claims: the "fragile" one-well policy is 0.960 not 0.914, the wide-box
-  capacity policy is 0.196 not 0.070, and the M=256 "lift" compares two overlapping
-  intervals. Only the four-well 0.969 held (0.973). Certification is an evaluation
-  pass, not a longer search: an hour of GPU per claim. The same test on the coarse
-  3D presets (12, 24 and 48 test scenarios, 6 minutes of CPU) moved `full` from
-  0.979 to 0.949 and `quick` from 0.958 to 0.945 — both now straddling the gate.
-  The coarse grids are the *marginal* end of the ladder, not the safe end.
-
-- **"Robust" is a claim about the objective, and it must be scored on the
-  objective.** The four-well basin was called robust because a 128-scenario test
-  made the one-well basin look fragile. Recompute the optimizer's own penalized
-  objective f = mean J + rho_g*max(CVaR,0)^2 on 2048 held-out scenarios and the
-  four-well policy is *dominated*: the M=256 one-well policy is 88k cheaper, has a
-  smaller tail violation (CVaR 0.089 vs 0.103) and the same reliability to four
-  places (0.9731 vs 0.9727). The inter-basin preference was never about sample
-  size; it is set by the relative scale of the penalty. At rho_g = 1e6 a tail
-  violation of 0.21 costs 4.4e4 against a 9.2e4 cost gap, so the reliability term
-  is worth half the money it is meant to arbitrate, and the four-well basin would
-  only win for rho_g >~ 2.6e6. One line of arithmetic checks whether a penalty can
-  reorder anything; that line was never run.
-
-- **The trajectory, not just the policy, is invariant to sample size.** Re-running
-  the search at M_train=1024 (16x) with the same grid, wells and three starts lands
-  on the same structure as at 64 and at 256: one dominant well at ~26 m3/d near the
-  southern boundary plus a token well, certified 0.9722 [0.9641, 0.9785] on 2048
-  held-out scenarios. What changes with M is the optimizer's estimate of its own
-  cost (455 -> 459 -> 464 thousand): in-sample optimism, not a different basin. And
-  the zero start, which was the sole cause of the degenerate level-3 result when it
-  was the only start, is the one that finds the good basin here in twelve
-  iterations — a single start is the mistake, not a zero start.
-
-- **An artifact that cannot be re-scored is uncertified, not established — and
-  re-running is cheap.** The 8000-cell `size_mid` failure reported 0.875 on 48
-  test scenarios and its policy file died with its VM, so it could not go through
-  the 2048-scenario test that moved three of the four coarse-grid figures. The
-  fix was not a caveat but a rerun: 70 minutes of one T4, 400 evaluations, then
-  two parallel CPU shards for 22 minutes. The new policy measures **0.9204**
-  (1885/2048, Wilson [0.9079, 0.9314]) — nine points above its own 48-scenario
-  reading, and the *upper* bound is still below 0.94. It is the one row of the 3D
-  ladder whose gate is rejected with confidence, which is a stronger claim than
-  the original "fails" ever was.
-
-- **Two dtypes, one answer.** The same policies scored on float32 (T4) and float64
-  (A100) agree within sampling noise on all five, with relative differences in mean
-  cost at most 1.6e-4. Double precision buys fidelity in the transport solve, not a
-  different optimization result — so the A100-vs-T4 timing comparisons are the only
-  place dtype really matters here.
-
-- **Verification gates as a public standard.** The project runs every result
-  through explicit gates (mass balance to $10^{-9}$, reproducibility, 2D/3D
-  agreement, an independent re-score). Making such gates a published, reusable
-  standard — not an appendix — would raise the reproducibility bar for
-  PDE-constrained stochastic optimization as a whole.
-
----
-
-**Summary.** The effort's contribution to the community is less "a faster
-solver" and more a set of *disciplines* for a field where the expensive part is
-trust, not compute: report $\alpha M$, re-score the optimum on an independent
-reference before blaming numerics, quote intervals for reliability, separate
-solve-bound from search-bound regimes, and batch the search rather than the
-solve. Those disciplines are what turned a confusing "the GPU found a different
-answer" into a clean, generalizable result about SAA overfitting.
-
----
-
-## References
-
-1. R. T. Rockafellar and R. J.-B. Wets. *Scenarios and policy aggregation in
-   optimization under uncertainty.* Mathematics of Operations Research,
-   16(1):119–147, 1991. — Progressive hedging algorithm.
-2. J.-P. Watson and D. L. Woodruff. *Progressive hedging innovations for a class
-   of stochastic mixed-integer resource allocation problems.* Computational
-   Management Science, 8(4):355–370, 2011.
-3. R. T. Rockafellar and S. Uryasev. *Optimization of conditional value-at-risk.*
-   Journal of Risk, 2(3):21–41, 2000. — CVaR (Rockafellar–Uryasev).
-4. A. Shapiro, D. Dentcheva, and A. Ruszczyński. *Lectures on Stochastic
-   Programming: Modeling and Theory.* SIAM, Philadelphia, 2009.
-5. A. J. Kleywegt, A. Shapiro, and T. Homem-de-Mello. *The sample average
-   approximation method for stochastic discrete optimization.* SIAM Journal on
-   Optimization, 12(2):479–502, 2002.
-6. J. R. Birge and F. Louveaux. *Introduction to Stochastic Programming.*
-   Springer, New York, 2nd edition, 2011.
-7. E. B. Wilson. *Probable inference, the law of succession, and statistical
-   inference.* Journal of the American Statistical Association, 22(158):209–212,
-   1927.
-8. R. G. Ghanem and P. D. Spanos. *Stochastic Finite Elements: A Spectral
-   Approach.* Springer-Verlag, New York, 1991.
-
-
-Three lessons, in order of how much they cost to learn:
-
-1. **Derivative-free is not a handicap in low dimension; step granularity is.**
-   The compass's failure on the paper grid is not that it lacks a gradient, it is
-   that it can only offer multiples of the step it is testing and halves that step
-   only after a fruitless sweep. Fixing the step schedule buys the cheap design and
-   costs the evaluations an adaptive one saves — a trade, not a win.
-2. **A linear surrogate fails on non-separability, not on nonlinearity.** The
-   Pyomo/HiGHS LP is 8x cheaper per evaluation, within 3.4% of a 200-evaluation
-   compass on the quick grid, and fails outright on the paper grid: it predicted
-   zero slack for eight wells at $5$\,m$^3$/d, a step that violates in 95% of
-   scenarios (CVaR $+5.57$). Pumping a little everywhere is worse than pumping a
-   lot at a few — a property no one-well-at-a-time perturbation can see.
-3. **The wall is the sample that defines feasibility.** At $M_{\text{train}}=40$
-   and $\alpha=0.05$ the chance constraint is a maximum over two scenarios, so any
-   method that descends it exactly descends two numbers. The cheap basin is
-   perfectly reliable once the sample prices it (0.9604 at $M_{\text{train}}=64$,
-   0.9722 at $1024$, both on 2048 held-out scenarios) — which is an argument for
-   spending the budget on scenarios, not on optimiser sophistication.
 
 Where the adjoint does pay immediately is pricing and scale. It gives the marginal
 cost of pumping at every well for one forward run: $+2.27\times10^{4}$ per

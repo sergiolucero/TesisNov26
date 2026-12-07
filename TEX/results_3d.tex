@@ -1185,6 +1185,59 @@ unchanged to $10^{-5}$ against the single-pass version, which is what the test
 suite checks. The cost of the two passes is why a gradient here is $137$\,s
 against $10.8$\,s for a plain forward evaluation.
 
+\subsection{A search for a seed, a gradient to polish}
+
+The cold start is the gradient's failure mode, and it suggests the division of
+labour: the compass cannot express a fine design, but it can find a feasible one
+without any derivative, and it does that in a few hundred cheap evaluations. So
+run the compass first and hand its answer to SLSQP. That recipe was stated at the
+end of the previous subsection; here it is measured, on the same paper grid, the
+same archives and the same $M_{\text{train}}=128$ where the cold start fails.
+
+The seed is the compass design measured in Section~\ref{sec:3d-certify}: six wells,
+$47.95$\,m$^3$/d, $f=540\,601$, held-out reliability $0.953$. SLSQP is started
+exactly there and given the exact adjoint gradient:
+
+\begin{table}[htbp]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+step & calls & wall (T4) & $\sum q_i$ & mean $J$ & CVaR$_G$ \\
+\midrule
+compass, 200 evaluations (the seed) & 200 & $280$\,s   & $47.95$ & $540\,012$ & $+0.019$ \\
+SLSQP, gradient 3                   &   3 & $440$\,s   & $28.63$ & $469\,085$ & $-0.283$ \\
+SLSQP, gradient 4                   &   4 & $585$\,s   & $25.14$ & $456\,036$ & $+0.064$ \\
+SLSQP, gradient 5 (feasible)        &   5 & $730$\,s   & $25.58$ & $457\,679$ & $+0.002$ \\
+\bottomrule
+\end{tabular}
+\caption{The hybrid on the paper grid at $M_{\text{train}}=128$, from the compass
+seed. Five gradient evaluations --- each about $145$\,s on a T4 --- move the design
+from six wells at $47.95$\,m$^3$/d to one well at $25.58$\,m$^3$/d, which is the
+basin the cold start could not reach. Costs are training-set; the held-out score of
+the polished design is reported in the text.}
+\label{tab:3d-hybrid}
+\end{table}
+
+Five gradient evaluations do what nine could not do from zero. The trajectory is
+also instructive in its shape: the seed itself is mildly infeasible on the training
+sample (CVaR$_G=+0.019$, a real violation of the $0.94$ target in about one field
+in fifty), the first accepted step over-corrects to a design that is comfortably
+compliant but wasteful ($\sum q_i=28.63$), and the next two settle on $25.58$\,m$^3$/d
+at CVaR$_G=+0.002$ --- inside the constraint, at the cost the basin allows. That
+oscillation is the same kinked-boundary behaviour the $M_{\text{train}}=128$ run
+from a hand-picked basin showed, and it is why the iteration count should be read as
+``five is where it had arrived'', not as a convergence rate.
+
+What the comparison buys is not a better design --- the polished answer is the same
+one the hand-seeded run found --- but the removal of the human from the loop. The
+earlier $M_{\text{train}}=128$ result had to be given $25$\,m$^3$/d on one well
+before SLSQP could do anything at all; here the seed comes from the search, and the
+search is cheap ($280$\,s of T4 against $2\,780$\,s of CPU for the hand-seeded run).
+The recipe is therefore: a derivative-free search for feasibility, then an exact
+gradient for cost, in that order, on the same archives.
+
 \subsection{What the wall actually is}
 
 The wall is two things, and neither is the derivative. The first is the

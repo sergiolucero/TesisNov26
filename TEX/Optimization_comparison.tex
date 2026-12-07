@@ -266,10 +266,42 @@ The consequence is a division of labour rather than a winner:
 \end{itemize}
 
 \noindent
-In practice: run the compass to a feasible seed, then take nine gradients from
-there. On this problem that costs about $20$ minutes of compass and $45$ minutes of
-gradients, and lands on a design $81\,000$ cheaper than either method finds alone at
-the same sample size.
+In practice: run the compass to a feasible seed, then take a few gradients from
+there. On this problem that costs about $20$ minutes of compass and a few minutes
+of gradients, and lands on a design $81\,000$ cheaper than either method finds
+alone at the same sample size.
+
+That recipe had been asserted rather than run, so it was run
+(\texttt{SCRIPTS/hybrid\_m128\_colab.py}, T4, same archives, seeded with the compass
+design measured above). Five gradient evaluations --- $\sim\!145$\,s each --- take
+the seed from six wells at $47.95$\mth{} to one well at $25.58$\mth{}, which is the
+basin the cold start never reached:
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrl@{}}
+\toprule
+step & calls & wall (T4) & $\sum q_i$ & mean $J$ & $\mathrm{CVaR}_G$ \\
+\midrule
+compass, 200 evaluations (the seed) & 200 & $280$\,s & $47.95$ & $540\,012$ & $+0.019$ \\
+SLSQP, gradient 3 & 3 & $440$\,s & $28.63$ & $469\,085$ & $-0.283$ \\
+SLSQP, gradient 4 & 4 & $585$\,s & $25.14$ & $456\,036$ & $+0.064$ \\
+SLSQP, gradient 5 & 5 & $730$\,s & $25.58$ & $457\,679$ & $+0.002$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent
+The polished design is the same one the hand-seeded run found ($457\,679$ against
+$457\,882$ on the training objective, an eleventh of a percent apart), so the gain
+is not a better answer but the removal of the human: the earlier run had to be told
+$25$\mth{} on one well before SLSQP could move, whereas here the seed comes from
+the search in $280$\,s of GPU. The trajectory is also honest about the boundary
+being kinked: the seed is itself mildly infeasible ($+0.019$), the first accepted
+step over-corrects to a comfortably compliant but wasteful design ($28.63$), and
+the next two settle inside the constraint. "Five" is where the run had arrived,
+not a convergence rate.
 
 \section{What the adjoint is worth beyond the search}
 

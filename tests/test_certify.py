@@ -97,6 +97,42 @@ class SpecIntegrity(unittest.TestCase):
         self.assertAlmostEqual(sum(spec["q"]), 200.0, places=6)
 
 
+class CapacityLadder(unittest.TestCase):
+    """The 2001 ladder must be the certified 2001 problem with q changed."""
+
+    LADDER = {"c2001_uniform_90": 90.0,
+              "c2001_uniform_1125": 112.5,
+              "c2001_uniform_135": 135.0,
+              "c2001_uniform_180": 180.0,
+              "c2001_capacity_200": 200.0}
+
+    def test_every_rung_is_uniform_and_hits_its_total(self):
+        for job, total in self.LADDER.items():
+            with self.subTest(job=job):
+                q = [float(x) for x in certify_gpu.SPEC[job]["q"]]
+                self.assertEqual(len(q), 9)
+                self.assertEqual(len(set(q)), 1, "ladder rungs pump uniformly")
+                self.assertAlmostEqual(sum(q), total, places=6)
+                self.assertLessEqual(max(q), 50.0 + 1e-12, "q_max")
+
+    def test_only_q_differs_from_the_certified_2001_problem(self):
+        base = certify_gpu.SPEC["paperGPU_2001_t4"]
+        for job in self.LADDER:
+            with self.subTest(job=job):
+                spec = certify_gpu.SPEC[job]
+                for key in base:
+                    if key == "q":
+                        continue
+                    self.assertEqual(spec[key], base[key], f"{job}.{key}")
+
+    def test_ladder_brackets_the_failed_policy(self):
+        base = certify_gpu.SPEC["paperGPU_2001_t4"]
+        self.assertAlmostEqual(sum(base["q"]), 76.171875, places=6)
+        self.assertEqual(base["history_years"], 5.0)
+        self.assertLess(min(self.LADDER.values()), 200.0)
+        self.assertEqual(max(self.LADDER.values()), 200.0)
+
+
 class MergeLogic(unittest.TestCase):
     """Two shards, same policy -> one ensemble with summed hits."""
 

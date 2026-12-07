@@ -11,7 +11,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = json.loads((ROOT / "SCRIPTS" / "_certify_spec.json").read_text(encoding="utf-8"))
-COMMIT = "5ea5058a52e2d1532f2d57b467a8921f6606fdda"
+COMMIT = "6939d04eac3a88dab50c202da7c992ab76390034"
 spec_lit = json.dumps(spec, indent=1, sort_keys=True)
 
 HEADER = '''#!/usr/bin/env python3
@@ -200,9 +200,13 @@ def main() -> int:
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
     default_jobs = {
         "t4": "paperGPU_2well,paper_4well,paper_1well_m256,paper_1well_m64,"
-              "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,compass_six_M128",
+              "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,compass_six_M128,"
+              "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"
+              "c2001_uniform_180,c2001_capacity_200",
         "a100": "paper_4well,paper_1well_m256,paper_1well_m64,paperGPU_2well,"
-                "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100",
+                "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,"
+                "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"
+                "c2001_uniform_180,c2001_capacity_200",
         "local": "paper_4well",
     }[args.card]
     jobs = [j.strip() for j in (args.jobs or default_jobs).split(",") if j.strip()]

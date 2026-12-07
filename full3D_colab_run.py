@@ -1089,7 +1089,8 @@ def project_capacity(q, q_max=50.0, Q_max=200.0) -> np.ndarray:
 
 class SAAProblem3D:
     def __init__(self, archive: Archive3D, cost: CostConfig3D, q_max=50.0,
-                 Q_max=200.0, alpha=0.05, alpha_h=0.01, rho_g=1e6, rho_h=1e6):
+                 Q_max=200.0, alpha=0.05, alpha_h=0.01, rho_g=1e6, rho_h=1e6,
+                 g_margin: float = 0.0):
         self.archive = archive
         self.cost = cost
         self.q_max = q_max
@@ -1098,6 +1099,14 @@ class SAAProblem3D:
         self.alpha_h = alpha_h
         self.rho_g = rho_g
         self.rho_h = rho_h
+        # The penalty is on (CVaR_G + g_margin)^2, NOT on max(CVaR_G, 0)^2.
+        # With g_margin = 0 the search stops exactly on the sample constraint,
+        # which is where an SAA estimate is optimistic by construction: the
+        # 2001 twin put its train CVaR at +0.070 mg/L and its held-out CVaR at
+        # +1.41.  A positive margin asks the *sample* to satisfy the constraint
+        # with room to spare, buying back some of that gap.  See
+        # DOCS/2001_cvar_margin.md.
+        self.g_margin = float(g_margin)
         self.n_wells = archive.n_wells
         self.n_eval = 0
 
@@ -1111,7 +1120,7 @@ class SAAProblem3D:
         ev = self.evaluate(q)
         cg = cvar(ev.G, self.alpha)
         ch = cvar(-ev.H, self.alpha_h)
-        return float(ev.mean_J + self.rho_g * max(cg, 0.0) ** 2
+        return float(ev.mean_J + self.rho_g * max(cg + self.g_margin, 0.0) ** 2
                      + self.rho_h * max(ch, 0.0) ** 2)
 
 
@@ -2230,7 +2239,8 @@ class TorchArchive3D:
 
 class SAAProblemTorch3D:
     def __init__(self, archive: TorchArchive3D, cost: CostConfig3D, q_max=50.0,
-                 Q_max=200.0, alpha=0.05, alpha_h=0.01, rho_g=1e6, rho_h=1e6):
+                 Q_max=200.0, alpha=0.05, alpha_h=0.01, rho_g=1e6, rho_h=1e6,
+                 g_margin: float = 0.0):
         self.archive = archive
         self.cost = cost
         self.q_max = q_max
@@ -2239,6 +2249,7 @@ class SAAProblemTorch3D:
         self.alpha_h = alpha_h
         self.rho_g = rho_g
         self.rho_h = rho_h
+        self.g_margin = float(g_margin)   # see SAAProblem3D
         self.n_wells = archive.n_wells
         self.n_eval = 0
         self.supports_batching = True
@@ -2250,7 +2261,7 @@ class SAAProblemTorch3D:
         cg = cvar_batch3d(ev.G, self.alpha)
         ch = cvar_batch3d(-ev.H, self.alpha_h)
         f = (ev.mean_J
-             + self.rho_g * torch.clamp(cg, min=0.0) ** 2
+             + self.rho_g * torch.clamp(cg + self.g_margin, min=0.0) ** 2
              + self.rho_h * torch.clamp(ch, min=0.0) ** 2)
         self.n_eval += int(Q.shape[0])
         f_np = f.detach().cpu().numpy()
@@ -2762,6 +2773,7 @@ def run(cfg: dict, outdir: Path, budget_s: float, plots: bool, zip_results: bool
         train, cost, q_max=cfg["q_max"], Q_max=cfg["Q_max"],
         alpha=cfg["alpha"], alpha_h=cfg["alpha_h"],
         rho_g=cfg["rho_g"], rho_h=cfg["rho_h"],
+        g_margin=cfg.get("g_margin", 0.0),
     )
     t_opt = time.time()
     q_star, f_star, nit, hist = multi_start(
@@ -3029,6 +3041,7 @@ def run_torch(cfg: dict, outdir: Path, budget_s: float, plots: bool,
         train, cost, q_max=cfg["q_max"], Q_max=cfg["Q_max"],
         alpha=cfg["alpha"], alpha_h=cfg["alpha_h"],
         rho_g=cfg["rho_g"], rho_h=cfg["rho_h"],
+        g_margin=cfg.get("g_margin", 0.0),
     )
     t_opt = time.time()
     q_star, f_star, nit, hist = multi_start_batched3d(
@@ -3410,6 +3423,9 @@ def build_config(preset: str, overrides: dict) -> dict:
         "c_e": 1.0, "c_w": 1.0, "c_m": 1.0, "c_tau": 1.0, "c_fail": 10.0,
         "creg": 1.0, "window_start": 0.8, "h_min": -10.0, "eps_time": 0.05,
         "rho_g": 1e6, "rho_h": 1e6,
+        # mg/L of CVaR headroom the sample is asked to hold.  0.0 reproduces
+        # every run made before 2026-12-07 exactly.
+        "g_margin": 0.0,
         "max_evals": p["max_evals"], "n_starts": p["n_starts"],
         "max_iter": 60,
         "batch_chunk": p.get("batch_chunk", None),
@@ -3477,6 +3493,12 @@ def main() -> None:
     ap.add_argument("--q", default=None,
                     help="comma-separated q* vector for --slices-only, e.g. "
                          "\"0,0,0.586,0,0,0,0,34.57,0\"")
+    ap.add_argument("--cvar-margin", type=float, default=None, metavar="MG_L",
+                    help="mg/L of CVaR headroom the SAA sample must hold: the "
+                         "penalty acts on (CVaR_G + margin), so a positive value "
+                         "asks the sample to clear the limit with room to spare "
+                         "(default 0.0 = penalise max(CVaR_G, 0), the historic "
+                         "behaviour).  See DOCS/2001_cvar_margin.md.")
     args = ap.parse_args()
 
     res = detect_resources()
@@ -3505,6 +3527,8 @@ def main() -> None:
         overrides["batch_chunk"] = args.batch_chunk
     if args.flow_chunk is not None:
         overrides["flow_chunk"] = args.flow_chunk
+    if args.cvar_margin is not None:
+        overrides["g_margin"] = args.cvar_margin
     if args.slices1d:
         overrides["slices1d"] = True
     if args.slices_only:

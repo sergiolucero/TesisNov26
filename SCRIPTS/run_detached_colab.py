@@ -142,6 +142,7 @@ def main() -> int:
     for name, dst in (("--preset", "--preset"), ("--m-train", "--m-train"),
                       ("--n-starts", "--n-starts"), ("--max-evals", "--max-evals"),
                       ("--n-kl-cap", "--n-kl-cap"),
+                      ("--cvar-margin", "--cvar-margin"),
                       ("--batch-chunk", "--batch-chunk"),
                       ("--flow-chunk", "--flow-chunk")):
         ap.add_argument(name, dest=dst.replace("-", "").replace("--", ""),
@@ -166,6 +167,8 @@ def main() -> int:
         script_args += ["--n-starts", str(args.nstarts)]
     if args.maxevals:
         script_args += ["--max-evals", str(args.maxevals)]
+    if args.cvarmargin:
+        script_args += ["--cvar-margin", str(args.cvarmargin)]
     if args.nklcap:
         script_args += ["--n-kl-cap", str(args.nklcap)]
     if args.batchchunk:

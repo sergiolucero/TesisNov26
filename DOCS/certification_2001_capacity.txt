@@ -1,0 +1,43 @@
+THE 2001 PROBLEM: HOW MUCH PUMPING DOES IT TAKE TO CERTIFY?
+====================================================================================================
+five-year spin-up, 4x3 compliance lattice over x=45-100 m; uniform rungs
+cloned from the certified 2001 spec (64x32x16, n_kl=3936).  Bands are
+fresh held-out seeds, disjoint from training/test and from every earlier
+certificate.  Draws pooled here: a100/float64@608192, t4/float32@604096, t4/float32@605120, t4/float32@606144
+
+   sum q*design                         n      rel   Wilson 95%             0.94 gate     mean J
+----------------------------------------------------------------------------------------------------
+    76.17optimizer, 4 active wells   2048   0.8975   [0.8836, 0.9099]      REJECTED     644960
+    90.00uniform on 9 wells          2048   0.7197   [0.6999, 0.7388]      REJECTED     695732
+   112.50uniform on 9 wells          2048   0.7979   [0.7799, 0.8147]      REJECTED     777722
+   135.00uniform on 9 wells          2048   0.8711   [0.8559, 0.8849]      REJECTED     859732
+   180.00uniform on 9 wells          5120   0.9252   [0.9177, 0.9321]      REJECTED    1023812
+   200.00uniform on 9 wells          5120   0.9463   [0.9398, 0.9521]     straddles    1096735
+
+CROSS-DRAW REPLICATION  (each draw on its own disjoint seed range)
+----------------------------------------------------------------------------------------------------
+    76.17  a100/float64@603072 0.9004 [0.8805, 0.9173]   t4/float32@602048 0.8945 [0.8742, 0.9119]   agree: yes  dJ 3.5e-05
+    90.00  t4/float32@604096 0.7119 [0.6834, 0.7388]   t4/float32@605120 0.7275 [0.6995, 0.7539]   agree: yes  dJ 3.1e-05
+   112.50  t4/float32@604096 0.7881 [0.7620, 0.8120]   t4/float32@605120 0.8076 [0.7823, 0.8306]   agree: yes  dJ 2.7e-05
+   135.00  t4/float32@604096 0.8643 [0.8419, 0.8839]   t4/float32@605120 0.8779 [0.8565, 0.8966]   agree: yes  dJ 2.5e-05
+   180.00  a100/float64@608192 0.9219 [0.9038, 0.9368]   t4/float32@604096 0.9307 [0.9134, 0.9447]   agree: yes  dJ 1.9e-05
+   200.00  a100/float64@608192 0.9453 [0.9296, 0.9576]   t4/float32@604096 0.9482 [0.9329, 0.9602]   agree: yes  dJ 1.7e-05
+
+ADJACENT RUNGS, POOLED TWO-PROPORTION TEST
+----------------------------------------------------------------------------------------------------
+    76.17 ->     90.00   z = -14.46   p = 2.26e-47   DISTINGUISHABLE
+    90.00 ->    112.50   z = +5.84   p = 5.11e-09   DISTINGUISHABLE
+   112.50 ->    135.00   z = +6.31   p = 2.86e-10   DISTINGUISHABLE
+   135.00 ->    180.00   z = +7.22   p = 5.16e-13   DISTINGUISHABLE
+   180.00 ->    200.00   z = +4.35   p = 1.35e-05   DISTINGUISHABLE
+
+NO RUNGS CERTIFIABLY COMPLIANT: every Wilson bound straddles or lies
+below 0.94, so the ladder does not establish a compliant capacity.
+CERTIFIABLY NON-COMPLIANT (upper bound below 0.94, so the failure is
+not small-sample luck): every rung up to and including 180.00 m3/d
+
+BEST RUNG (200.00 m3/d): point estimate 0.9463 is +0.63 pt against the gate; the Wilson lower bound 0.9398 is -0.02 pt against it.
+So the design clears the gate on the point estimate and misses it on
+the interval: at this capacity the problem is indistinguishable from
+the gate, which is the result -- not a rounding accident to chase with
+more scenarios.

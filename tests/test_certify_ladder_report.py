@@ -115,17 +115,20 @@ class EndToEnd(unittest.TestCase):
     def test_report_runs_on_a_synthetic_tree(self):
         with tempfile.TemporaryDirectory() as td:
             td = Path(td)
-            (td / "certify_2001_ladder_t4").mkdir()
-            (td / "certify_2001_ladder_a100").mkdir()
             res = {"results": {
                 "c2001_uniform_90": _result("c2001_uniform_90", 740, 1024, 6.9e5),
                 "c2001_uniform_1125": _result("c2001_uniform_1125", 790, 1024, 7.7e5),
                 "c2001_uniform_135": _result("c2001_uniform_135", 1000, 1024, 8.6e5),
                 "c2001_uniform_180": _result("c2001_uniform_180", 1024, 1024, 1.02e6),
                 "c2001_capacity_200": _result("c2001_capacity_200", 1024, 1024, 1.10e6)}}
-            for card in ("t4", "a100"):
-                (td / f"certify_2001_ladder_{card}" / "results.json").write_text(
-                    json.dumps(res), encoding="utf-8")
+            for card, seed0 in (("t4", 604096), ("a100", 605120)):
+                d = td / f"certify_2001_ladder_{card}"
+                d.mkdir(exist_ok=True)
+                (d / "results.json").write_text(json.dumps(res), encoding="utf-8")
+                (d / "run_config_certify.json").write_text(json.dumps(
+                    {"card": card, "dtype": "float32", "seed0": seed0,
+                     "scenarios": 1024, "jobs": list(res["results"])}),
+                    encoding="utf-8")
 
             orig = ladder_report.CERT
             orig_root = ladder_report.ROOT

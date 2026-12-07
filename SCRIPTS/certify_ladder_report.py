@@ -32,8 +32,9 @@ RUNGS = [
     ("c2001_uniform_180", 180.0),
     ("c2001_capacity_200", 200.0),
 ]
-# the optimizer's policy, certified earlier on seeds 602048+ / 603072+
-ANCHOR = ("paperGPU_2001", 76.171875)
+# the optimizer's policy, certified earlier on seeds 602048+ / 603072+; the same
+# job name is scored on BOTH draws, so _job pools it to n = 2048
+ANCHOR = ("paperGPU_2001_t4", 76.171875)
 
 
 # the exact z used by certify_policy.py / certify_gpu.py, so every interval in
@@ -61,27 +62,55 @@ def two_proportion_z(k1: int, n1: int, k2: int, n2: int) -> tuple[float, float]:
     return z, pv
 
 
-def _load(dirs: dict[str, Path]) -> dict:
+def _load_all() -> dict:
+    """Every ladder run directory, labelled by what its own config says.
+
+    Pooling is over *draws*, not over card names: the A100 is scarce, so a
+    second T4 draw on a disjoint seed range is as valid an independent sample
+    as a float64 card would be.  The label comes from
+    ``run_config_certify.json`` so a directory called ``..._t4b`` cannot lie
+    about which dtype or seed range produced it.
+    """
     out = {}
-    for card, d in dirs.items():
-        p = d / "results.json"
-        if p.exists():
-            out[card] = json.loads(p.read_text(encoding="utf-8"))
+    for d in sorted(CERT.glob("certify_2001_ladder_*")):
+        if not d.is_dir():
+            continue
+        res, cfg = d / "results.json", d / "run_config_certify.json"
+        if not (res.exists() and cfg.exists()):
+            continue
+        c = json.loads(cfg.read_text(encoding="utf-8"))
+        out[f"{c.get('card', '?')}/{c.get('dtype', '?')}@{c.get('seed0', 0)}"] = \
+            json.loads(res.read_text(encoding="utf-8"))
+    return out
+
+
+def _load_dirs(dirs: list[Path]) -> dict:
+    """Load named result directories (used for the earlier 2001 certificate)."""
+    out = {}
+    for d in dirs:
+        res, cfg = d / "results.json", d / "run_config_certify.json"
+        if not res.exists():
+            continue
+        label = d.name
+        if cfg.exists():
+            c = json.loads(cfg.read_text(encoding="utf-8"))
+            label = f"{c.get('card', '?')}/{c.get('dtype', '?')}@{c.get('seed0', 0)}"
+        out[label] = json.loads(res.read_text(encoding="utf-8"))
     return out
 
 
 def _job(folder: str, name: str, results: dict) -> dict | None:
-    """Pool one job over whichever cards produced it, keeping per-card detail."""
+    """Pool one job over every draw that produced it."""
     per_card = {}
-    for card in ("t4", "a100"):
-        r = results.get(card, {}).get("results", {}).get(name)
+    for draw, d in results.items():
+        r = d.get("results", {}).get(name)
         if r:
-            per_card[card] = r
+            per_card[draw] = r
     if not per_card:
         return None
     k = sum(r["hits"] for r in per_card.values())
     n = sum(r["n_scen"] for r in per_card.values())
-    # scenario-count-weighted means: each card solved its own draw
+    # scenario-count-weighted means: each draw solved its own sample
     mj = sum(r["mean_J"] * r["n_scen"] for r in per_card.values()) / n
     mt = sum(r["mean_tau"] * r["n_scen"] for r in per_card.values()) / n
     lo, hi = wilson(k, n)
@@ -98,15 +127,15 @@ def main() -> int:
     ap.add_argument("--figure", action="store_true")
     args = ap.parse_args()
 
-    ladder = _load({"t4": CERT / "certify_2001_ladder_t4",
-                    "a100": CERT / "certify_2001_ladder_a100"})
+    ladder = _load_all()
     if not ladder:
         print("no ladder results yet")
         return 1
 
+    draws = ", ".join(sorted(ladder))
     rows = []
-    anchor = _job("certify_2001", ANCHOR[0], _load(
-        {"t4": CERT / "certify_2001_t4", "a100": CERT / "certify_2001_a100"}))
+    anchor = _job("certify_2001", ANCHOR[0], _load_dirs(
+        [CERT / "certify_2001_t4", CERT / "certify_2001_a100"]))
     if anchor:
         rows.append((ANCHOR[1], anchor, "optimizer, 4 active wells"))
     for name, total in RUNGS:
@@ -121,7 +150,7 @@ def main() -> int:
     lines.append("five-year spin-up, 4x3 compliance lattice over x=45-100 m; uniform rungs")
     lines.append("cloned from the certified 2001 spec (64x32x16, n_kl=3936).  Bands are")
     lines.append("fresh held-out seeds, disjoint from training/test and from every earlier")
-    lines.append("certificate: 604096+ (T4 float32) and 605120+ (A100 float64).")
+    lines.append("certificate.  Draws pooled here: " + draws)
     lines.append("")
     lines.append(f"{'sum q*':>9}{'design':<26}{'n':>6}{'rel':>9}   "
                  f"{'Wilson 95%':<20}{'0.94 gate':>12}{'mean J':>11}")
@@ -134,12 +163,13 @@ def main() -> int:
                      f"{verdict:>12}{r['mean_J']:>11.0f}")
 
     lines.append("")
-    lines.append("CROSS-DTYPE REPLICATION  (each card on its own disjoint draw)")
+    lines.append("CROSS-DRAW REPLICATION  (each draw on its own disjoint seed range)")
     lines.append("-" * 100)
     for total, r, kind in rows:
         if len(r["cards"]) < 2:
             continue
-        (c1, s1), (c2, s2) = sorted(r["cards"].items())
+        c1, c2 = sorted(r["cards"])[:2]
+        s1, s2 = r["cards"][c1], r["cards"][c2]
         lo1, hi1 = s1["wilson95"]
         lo2, hi2 = s2["wilson95"]
         overlap = not (hi1 < lo2 or hi2 < lo1)
@@ -168,8 +198,23 @@ def main() -> int:
         lines.append("below 0.94, so the ladder does not establish a compliant capacity.")
     rejected = [t for t, r, _ in rows if r["rejected"]]
     if rejected:
-        lines.append(f"CERTIFIABLY NON-COMPLIANT (upper bound below 0.94): "
-                     f"{min(rejected):.2f} m3/d and below")
+        lines.append(f"CERTIFIABLY NON-COMPLIANT (upper bound below 0.94, so the failure is")
+        lines.append(f"not small-sample luck): every rung up to and including "
+                     f"{max(rejected):.2f} m3/d")
+
+    # how close is the best rung to the gate, in points and in bound terms?
+    best_total, best, _ = rows[-1]
+    lo, hi = best["wilson95"]
+    lines.append("")
+    lines.append(f"BEST RUNG ({best_total:.2f} m3/d): point estimate "
+                 f"{best['rel']:.4f} is {100 * (best['rel'] - 0.94):+.2f} pt against the "
+                 f"gate; the Wilson lower bound {lo:.4f} is "
+                 f"{100 * (lo - 0.94):+.2f} pt against it.")
+    if lo < 0.94 <= best["rel"]:
+        lines.append("So the design clears the gate on the point estimate and misses it on")
+        lines.append("the interval: at this capacity the problem is indistinguishable from")
+        lines.append("the gate, which is the result -- not a rounding accident to chase with")
+        lines.append("more scenarios.")
 
     txt = "\n".join(lines) + "\n"
     print(txt)
@@ -195,17 +240,17 @@ def _figure(rows, path: Path) -> None:
     rel = [r[1]["rel"] for r in rows]
     lo = [r[1]["rel"] - r[1]["wilson95"][0] for r in rows]
     hi = [r[1]["wilson95"][1] - r[1]["rel"] for r in rows]
-    styles = ["o" if r[2].startswith("optimizer") else "s" for r in rows]
+    opt = [r[2].startswith("optimizer") for r in rows]
 
-    for x, y, ylo, yhi, m in zip(q, rel, lo, hi, styles):
-        ax.errorbar(x, y, yerr=[[ylo], [yhi]], fmt=m, ms=7, capsize=3,
-                    color="#1f4e79" if m == "o" else "#a63a2a",
-                    zorder=3)
+    for x, y, ylo, yhi, is_opt in zip(q, rel, lo, hi, opt):
+        ax.errorbar(x, y, yerr=[[ylo], [yhi]], fmt="o" if is_opt else "s",
+                    ms=7, capsize=3,
+                    color="#1f4e79" if is_opt else "#a63a2a", zorder=3)
     ax.axhline(0.94, color="k", ls="--", lw=1.2)
-    ax.text(min(q), 0.9415, "0.94 gate", fontsize=8, va="bottom")
+    ax.text(min(q) - 6, 0.9335, "0.94 gate", fontsize=8, va="top", ha="left")
     ax.set_xlabel(r"total extraction $q^\star$  [m$^3$/d]")
     ax.set_ylabel("reliability on held-out scenarios")
-    ax.set_ylim(0.0, 1.02)
+    ax.set_ylim(max(0.0, min(rel) - 0.12), 1.02)
     ax.set_xlim(min(q) - 8, max(q) + 8)
     ax.grid(alpha=0.25)
     ax.plot([], [], "o", color="#1f4e79", label="optimizer (4 wells)")

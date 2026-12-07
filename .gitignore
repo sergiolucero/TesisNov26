@@ -70,6 +70,11 @@ netrc
 /True
 /False
 
+# Scratch GitHub API dumps from checking Actions status
+/cr.json
+/j.json
+/r.json
+
 # Seed-sweep runs (SCRIPTS/seed_sweep.py): keep the summary + per-run manifests
 # (small, they are the record) and ignore models/figures/checkpoints.
 runs/sweeps/**/*.pt

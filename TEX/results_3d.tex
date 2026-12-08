@@ -1409,12 +1409,12 @@ aquifer.
 The certificate above is a verdict on a \emph{policy}, and it is easy to read it
 as a verdict on the \emph{problem}. Two explanations survive the measurement and
 have opposite consequences for an operator: either the aquifer needs more than
-$76$~\mth\ of extraction, or the $64$-scenario archive on which the search was
+$76$~m$^3$/d\ of extraction, or the $64$-scenario archive on which the search was
 run was too optimistic and the policy is simply under-designed. The first says
 build a bigger plant; the second says rerun the search.
 
 It is tempting to test the first by allowing more water. But the optimizer was
-never capacity-limited: \texttt{Q\_max} is $200$~\mth\ and the run used $38\%$
+never capacity-limited: \texttt{Q\_max} is $200$~m$^3$/d\ and the run used $38\%$
 of it, so raising the ceiling cannot change what the search chose. The ceiling is
 therefore not the thing to vary; the \emph{design} is. To separate capacity from
 search, five \emph{uniform} designs were certified directly --- all nine wells at
@@ -1434,17 +1434,17 @@ equal rates --- with no optimization at all, each on fresh held-out scenarios
   \setlength{\tabcolsep}{4pt}
   \begin{tabular}{@{}llrrr@{}}
     \toprule
-    design & total $\sum q$ (\mth) & $n$ & reliability & Wilson $95\%$ \\
+    design & total $\sum q$ (m$^3$/d) & $n$ & reliability & Wilson $95\%$ \\
     \midrule
-    optimizer, $M_{\text{train}}=64$  & $76.17$  & $2048$ & $0.8975$ & $\wif{0.8836, 0.9099}$ \\
+    optimizer, $M_{\text{train}}=64$  & $76.17$  & $2048$ & $0.8975$ & $[0.8836, 0.9099]$ \\
     \midrule
-    uniform & $90$    & $2048$ & $0.7197$ & $\wif{0.6999, 0.7388}$ \\
-    uniform & $112.5$ & $2048$ & $0.7979$ & $\wif{0.7799, 0.8147}$ \\
-    uniform & $135$   & $2048$ & $0.8711$ & $\wif{0.8559, 0.8849}$ \\
-    uniform & $180$   & $5120$ & $0.9252$ & $\wif{0.9177, 0.9321}$ \\
-    uniform & $200$   & $5120$ & $0.9463$ & $\wif{0.9398, 0.9521}$ \\
+    uniform & $90$    & $2048$ & $0.7197$ & $[0.6999, 0.7388]$ \\
+    uniform & $112.5$ & $2048$ & $0.7979$ & $[0.7799, 0.8147]$ \\
+    uniform & $135$   & $2048$ & $0.8711$ & $[0.8559, 0.8849]$ \\
+    uniform & $180$   & $5120$ & $0.9252$ & $[0.9177, 0.9321]$ \\
+    uniform & $200$   & $5120$ & $0.9463$ & $[0.9398, 0.9521]$ \\
     \midrule
-    optimizer, $M_{\text{train}}=256$ & $107.11$ & $2048$ & $\mathbf{0.9844}$ & $\wif{0.9780, 0.9889}$ \\
+    optimizer, $M_{\text{train}}=256$ & $107.11$ & $2048$ & $\mathbf{0.9844}$ & $[0.9780, 0.9889]$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1455,14 +1455,14 @@ question.
 \emph{Reliability rises with water, and the design cap is still not enough.}
 The ladder is monotone and every step except the last is statistically resolved
 (adjacent-rung two-proportion tests, all $p<10^{-4}$ except $180\to200$ at
-$p=0.015$). But even $200$~\mth\ --- the full plant, all nine wells,
+$p=0.015$). But even $200$~m$^3$/d\ --- the full plant, all nine wells,
 $54\%$ more water than the optimizer chose --- measures $0.9463$ with lower
 bound $0.9398$, two tenths of a point under the gate. Uniform $180$ is
 certifiably \emph{below} it at $n=5120$. So within the uniform family nothing
 certifies, which is a statement worth having but not the statement we wanted.
 
-\emph{Water is not the controlling variable; placement is.} Uniform $90$~\mth\
-scores $0.7197$ while the optimizer's concentrated $76.17$~\mth\ scores
+\emph{Water is not the controlling variable; placement is.} Uniform $90$~m$^3$/d\
+scores $0.7197$ while the optimizer's concentrated $76.17$~m$^3$/d\ scores
 $0.8975$: eighteen points of reliability from \emph{less} water, on the same
 aquifer, same grid, same lattice. A ladder that holds the design fixed while it
 moves the total therefore measures the design's weakness, not the problem's
@@ -1504,7 +1504,7 @@ three-start compass protocol, same test archive.
     & $M_{\text{train}}=64$ & $M_{\text{train}}=256$ \\
     \midrule
     penalized objective $f^*$   & $649\,731$ & $758\,192$ \\
-    $\mathbf{q}^*$ (\mth)        & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,0,0,0,31.95,14.98,41.16,19.03]$ \\
+    $\mathbf{q}^*$ (m$^3$/d)        & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,0,0,0,31.95,14.98,41.16,19.03]$ \\
     total pumping               & $76.17$ & $107.11$ \\
     active wells                & $4$ & $4$ \\
     share of plant capacity     & $38\%$ & $54\%$ \\
@@ -1515,7 +1515,7 @@ three-start compass protocol, same test archive.
     test mean $J$               & $644\,915$ & $757\,534$ \\
     mean cleanup $\tau$ (d)     & $2300$ & $1992$ \\
     \midrule
-    certified ($n=2048$)        & $0.8975$ $\wif{0.8836, 0.9099}$ & $0.9844$ $\wif{0.9780, 0.9889}$ \\
+    certified ($n=2048$)        & $0.8975$ $[0.8836, 0.9099]$ & $0.9844$ $[0.9780, 0.9889]$ \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1530,7 +1530,7 @@ about one under-sampled optimization.
 
 \emph{The direction of the correction is the interesting part.} More samples did
 not buy a \emph{cheaper} certifying policy, which is what a variance-reduction
-intuition would suggest. They bought a \emph{thirstier} one: $107$~\mth\ instead
+intuition would suggest. They bought a \emph{thirstier} one: $107$~m$^3$/d\ instead
 of $76$, $17.5\%$ more expected cost, and two wells that the small sample had left
 idle. The $64$-scenario optimum was not a cheap design that fell short; it was an
 \emph{under-sized} design that a small sample had declared sufficient, and the
@@ -1539,8 +1539,8 @@ overfitting story, in which the optimizer exploits a sample constraint to spend
 \emph{too little}: here the exploit is a real saving on paper that does not exist
 in the aquifer.
 
-\emph{And it still beats the ladder.} At $107$~\mth\ the concentrated design
-scores $0.9844$; uniform $180$~\mth\ scores $0.9252$ and uniform $200$
+\emph{And it still beats the ladder.} At $107$~m$^3$/d\ the concentrated design
+scores $0.9844$; uniform $180$~m$^3$/d\ scores $0.9252$ and uniform $200$
 $0.9463$. Nearly twice the water for a worse answer. Any statement of the form
 "this plume needs $X$ cubic metres per day" is therefore a statement about a
 family of designs, and this chapter can now say which family matters.
@@ -1551,7 +1551,7 @@ family of designs, and this chapter can now say which family matters.
   \caption{Reliability against total extraction on the 2001 problem, with Wilson
   $95\%$ intervals: the uniform ladder (squares) and the two optimized
   concentrated designs (circles). The dotted line is the ladder's mean cost on a
-  twin axis. The concentrated $107$~\mth\ design clears the $0.94$ gate by
+  twin axis. The concentrated $107$~m$^3$/d\ design clears the $0.94$ gate by
   four points while the uniform design needs nearly twice the water to miss it.}
   \label{fig:3d-2001-ladder}
 \end{figure}
@@ -1559,8 +1559,8 @@ family of designs, and this chapter can now say which family matters.
 \emph{What this does not establish.} The curve has two \emph{certified} points,
 not three. The $M_{\text{train}}=128$ arm was attempted three times: the first
 two sessions were reclaimed by the backend at about two hours with no artifact
-(although both were converging on the same basin, $85.94$ and $87.50$~\mth), and
-the third completed with a two-well $85.94$~\mth\ policy whose in-run test
+(although both were converging on the same basin, $85.94$ and $87.50$~m$^3$/d), and
+the third completed with a two-well $85.94$~m$^3$/d\ policy whose in-run test
 reliability was $0.906$ at $M=128$ --- \emph{below} the $M=64$ twin's held-out
 $0.898$ rather than above it, which is why that arm is reported as an observation
 and not as a rung. It could not be certified: both accelerator classes returned
@@ -1657,7 +1657,7 @@ well-posed remediation problem on both cards, with the same decision-relevant
 answer to five figures. The constraint placement is the modelling decision that
 matters: the same instance is vacuous or demanding depending on where the lattice
 is, and no amount of optimization recovers a constraint that monitors empty
-water. The problem is remediable: a $107$~\mth\ design in four wells holds
+water. The problem is remediable: a $107$~m$^3$/d\ design in four wells holds
 $0.9844$ with the whole interval above the gate, so this is the one case in the
 chapter where the thesis's own target is met on a plume that already existed.
 
@@ -1678,7 +1678,7 @@ constraint evaluated on $M$ scenarios is a constraint on $M$ draws, and an
 optimizer will sit exactly on it --- the squared hinge is flat there, so it costs
 nothing to stop at the boundary and it costs nothing to be wrong about it. The
 remedy that worked here was raising $M$ by a factor of four, which did not
-sharpen an estimate so much as change the decision: the search moved $31$~\mth\
+sharpen an estimate so much as change the decision: the search moved $31$~m$^3$/d\
 of water it had previously left idle, and paid $17.5\%$ more to become compliant.
 A practitioner's version of this chapter's conclusion is therefore shorter than
 the chapter: \emph{optimize on a sample big enough to be wrong about nothing that
@@ -1892,8 +1892,8 @@ claimed.
     it: the wide box ($0.1963$) and the $M_{\text{train}}=64$ history-mode policy
     of Section~\ref{sec:3d-2001} ($0.8975$ and $0.8994$). The second of those is
     now the chapter's sharpest example of the same lesson from the other side:
-    raising $M_{\text{train}}$ to $256$ produced a $107$~\mth\ policy that
-    certifies at $0.9844$ $\wif{0.9780, 0.9889}$, so what failed was the sample
+    raising $M_{\text{train}}$ to $256$ produced a $107$~m$^3$/d\ policy that
+    certifies at $0.9844$ $[0.9780, 0.9889]$, so what failed was the sample
     and not the formulation (Section~\ref{sec:3d-2001-m256}). The $8{,}000$-cell
     policy
     measures $0.9204$ $[0.9079,\,0.9314]$ there, its upper bound below the gate,

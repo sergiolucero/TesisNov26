@@ -32,9 +32,12 @@ RUNGS = [
     ("c2001_uniform_180", 180.0),
     ("c2001_capacity_200", 200.0),
 ]
-# the optimizer's policy, certified earlier on seeds 602048+ / 603072+; the same
-# job name is scored on BOTH draws, so _job pools it to n = 2048
+# the optimizer's policies, certified earlier on seeds 602048+ / 603072+ (m=64) and
+# 609216+ (m=256); the same job name is scored on BOTH draws of the m=64 policy,
+# so _job pools that one to n = 2048
 ANCHOR = ("paperGPU_2001_t4", 76.171875)
+# the m_train = 256 re-run, added 2026-12-07: the arm that certifies
+ANCHOR_M256 = ("c2001_m256_t4", 107.112952)
 
 
 # the exact z used by certify_policy.py / certify_gpu.py, so every interval in
@@ -137,7 +140,11 @@ def main() -> int:
     anchor = _job("certify_2001", ANCHOR[0], _load_dirs(
         [CERT / "certify_2001_t4", CERT / "certify_2001_a100"]))
     if anchor:
-        rows.append((ANCHOR[1], anchor, "optimizer, 4 active wells"))
+        rows.append((ANCHOR[1], anchor, "optimizer m64, 4 wells"))
+    m256 = _job("certify_2001_m256", ANCHOR_M256[0], _load_dirs(
+        sorted(CERT.glob("certify_2001_m256*"))))
+    if m256:
+        rows.append((ANCHOR_M256[1], m256, "optimizer m256, 4 wells"))
     for name, total in RUNGS:
         r = _job("certify_2001_ladder", name, ladder)
         if r:
@@ -257,9 +264,15 @@ def _figure(rows, path: Path) -> None:
     ax.plot([], [], "s", color="#a63a2a", label="uniform (9 wells)")
     ax.legend(fontsize=8, loc="lower right")
 
+    # the cost guide belongs to ONE family: the uniform rungs.  Connecting the
+    # optimizer's rows into it would draw a line that dips (m256 is cheaper) and
+    # imply a monotone trade-off that the two design families do not share.
     ax2 = ax.twinx()
-    ax2.plot(q, [r[1]["mean_J"] / 1e3 for r in rows], ":", color="0.45", lw=1.2,
-             marker="", zorder=2)
+    uni = [(x, r) for x, r, k in rows if k.startswith("uniform")]
+    ax2.plot([x for x, _ in uni], [r["mean_J"] / 1e3 for _, r in uni], ":",
+             color="0.45", lw=1.2, marker="", zorder=2)
+    ax2.set_ylim(min(r[1]["mean_J"] for r in rows) / 1e3 - 80,
+                 max(r[1]["mean_J"] for r in rows) / 1e3 + 60)
     ax2.set_ylabel(r"mean cost $J$  [$10^3$]", color="0.35")
     ax2.tick_params(axis="y", colors="0.35")
     ax.set_title("2001 problem: reliability vs capacity (Wilson 95%)", fontsize=10)

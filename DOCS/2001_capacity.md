@@ -108,14 +108,18 @@ illustration of why the ladder exists; the numbers above supersede it.
 
 WHAT THIS DOES NOT ANSWER
 -------------------------
-The ladder measures the reliability of *uniform* designs.  It does not find
-the cheapest concentrated design that certifies, which is the optimizer's job.
-The twin's in-run 0.969 vs test 0.898 gap says its SAA sample was too small
-(m_train = 64), so a certifying concentrated policy may well exist below
-135 m3/d -- the 76.17 m3/d run cannot rule it out, it only rules out that
-particular policy.  Settling it needs a new twin run with m_train raised and
-the reliability penalty warmed up, and then a certificate on fresh seeds.  That
-is the natural next experiment, not part of this ladder.
+The ladder measures the reliability of *uniform* designs only.  It says nothing
+about whether a *concentrated* design certifies below 135 m3/d -- and the 76.17
+m3/d row is the hint that one might, since it scores 0.8975 with 18 points less
+water than uniform 135.
+
+That question was settled the next day and this section is kept as the
+prediction it made: the twin's 0.969-vs-0.898 gap was SAA overfitting, and a
+re-run at m_train = 256 produced a 107.11 m3/d four-well policy certifying at
+0.9844 [0.9780, 0.9889] over 2048 fresh scenarios -- see the last section of
+DOCS/certification.txt.  So the ladder's conclusion holds exactly as stated
+("no *uniform* design certifies below 200 m3/d") and is not a statement about
+the 2001 problem, which turns out to be remediable after all.
 
 HOW TO REPRODUCE
 ----------------

@@ -102,5 +102,63 @@ HOW TO READ THE OUTCOME
 
 RESULTS
 -------
-(filled in as the arms land; see DOCS/2001_capacity.md for the ladder and
-DOCS/certification.txt for the certificates this builds on)
+ARM A RAN, AND IT DECIDED THE QUESTION.  Story (A): the failure was the sample.
+
+T4 float32 (the A100 was 503-unavailable for the entire window), m_train = 256,
+3 starts, 203 evaluations per start at 29.45 s, 20 323 s wall:
+
+    q* = [0, 0, 0, 0, 0, 31.946, 14.982, 41.157, 19.027]  sum 107.113 m3/d, 4 wells
+    f* = 758 192      train J 757 528.06   test J 757 534.50   gap 8.5e-6
+
+                    M     reliability   CVaR_G (mg/L)
+    twin  m_train  64   0.969           +0.070    held out 0.898, +1.41
+    arm A m_train 256   0.9883          +0.0258   held out 0.9766, +0.1126
+
+The CVaR gap collapsed from 1.34 to 0.087 mg/L, the reliability gap from 7.1 to
+1.2 points.  Certified on fresh seeds 609216-611263, n = 2048:
+
+    c2001_m256_t4   2016/2048 = 0.9844   Wilson [0.9780, 0.9889]   EXCLUDES 0.94
+                                                    mean J 757 597
+
+So the 2001 problem is remediable, and the earlier certificate was a statement
+about one under-sampled optimisation.  Full write-up in the last section of
+DOCS/certification.txt.
+
+THE DIRECTION OF THE CORRECTION IS THE INTERESTING PART
+-------------------------------------------------------
+I expected more samples to let the optimizer find a CHEAPER certifying policy:
+a less optimistic sample should see less headroom, or so the intuition went, and
+the 76 m3/d basin looked already cheap.  The opposite happened.  At m_train = 256
+the optimizer chose 22% MORE pumping than the m=64 twin and paid 17.5% more cost
+(757 597 vs 644 960) -- because the small sample could not see the tail it was
+being scored on, so it under-designed the system rather than over-spending on it.
+
+That is the corrected reading of the original result: "0.8975 at 76 m3/d" was not
+a cheap design that fell short, it was an *under-sized* design that a 64-scenario
+sample declared sufficient.  Writing it up as "the 2001 problem is unremediable
+at 76 m3/d" was one inference too far; writing it up as "SAA on 64 scenarios
+under-pumps by ~30 m3/d here" is the claim the evidence supports.
+
+ARM B WAS NOT RUN, AND WHY THAT IS FINE
+---------------------------------------
+The margin knob exists, is tested, and is committed (--cvar-margin), but the
+outcome above makes it unnecessary for the 2001 question: the sample-size fix
+alone moved the policy from certified-failing to certified-passing with a
+9-point interval margin.  Running arm B anyway would answer a different question
+-- whether a margin could have bought the same reliability at M = 64 -- which is
+a question about cheap estimators, not about the 2001 problem.  It is left as
+the obvious experiment for a regime where m_train cannot be raised (memory or
+wall clock), which is exactly the T4 case here: m_train = 256 needs
+--batch-chunk 4 on a 14.5 GB card and --batch-chunk 2 on a 39.5 GB float64
+A100, because the compass evaluates 18 candidates x M scenarios in one batch.
+Without chunking both cards OOM'd at m = 256, which is worth knowing before
+anyone tries m = 512.
+
+WHAT THIS DOES NOT ESTABLISH
+----------------------------
+One draw at one sample size, on one card, with one seed block.  The claim
+"m_train = 256 suffices for the 2001 problem" is supported by a certificate at
+0.9844 [0.9780, 0.9889]; the claim "m_train = 128 would not" is NOT supported,
+because 128 was never run (T4 OOM'd on it before the chunking fix, and the
+budget went to the 256 arm).  If the thesis needs a sample-size curve rather than
+two points, the missing run is m_train = 128 with --batch-chunk 8.

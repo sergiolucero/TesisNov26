@@ -118,7 +118,8 @@ The CVaR gap collapsed from 1.34 to 0.087 mg/L, the reliability gap from 7.1 to
 1.2 points.  Certified on fresh seeds 609216-611263, n = 2048:
 
     c2001_m256_t4   2016/2048 = 0.9844   Wilson [0.9780, 0.9889]   EXCLUDES 0.94
-                                                    mean J 757 597
+                                                    mean J 757 597, 0.356 s/scenario
+                    fresh seeds 609216-611263, disjoint from every earlier one
 
 So the 2001 problem is remediable, and the earlier certificate was a statement
 about one under-sampled optimisation.  Full write-up in the last section of
@@ -158,7 +159,28 @@ WHAT THIS DOES NOT ESTABLISH
 ----------------------------
 One draw at one sample size, on one card, with one seed block.  The claim
 "m_train = 256 suffices for the 2001 problem" is supported by a certificate at
-0.9844 [0.9780, 0.9889]; the claim "m_train = 128 would not" is NOT supported,
-because 128 was never run (T4 OOM'd on it before the chunking fix, and the
-budget went to the 256 arm).  If the thesis needs a sample-size curve rather than
-two points, the missing run is m_train = 128 with --batch-chunk 8.
+0.9844 [0.9780, 0.9889]; the claim "m_train = 128 would not" is NOT supported.
+
+The middle point was attempted twice and neither attempt survived, so the
+evidence is a curve with two points, not three:
+
+  attempt 1  m_train 128, 3 starts, 203 evals/start, 13.9 s/eval.
+             Start 1 converged to 85.94 m3/d (f = 691 785) at eval 180/203;
+             the T4 session was reclaimed mid-start-2 at ~2.3 h with no zip.
+  attempt 2  m_train 128, 2 starts, 170 evals/start, --batch-chunk 8.
+             Start 1 converged to 87.50 m3/d (f = 694 818) at eval 147/170,
+             reproducing attempt 1 to within 1.6 m3/d; the session then
+             vanished at ~2 h of job time with no zip, again mid-run.
+
+What that leaves is a reproducible *direction*, not a certificate: the 128 arm
+lands at 86-88 m3/d, between m=64's 76.17 and m=256's 107.11.  The sample-size
+effect looks monotone, which is what the theory predicts, but an uncertified
+policy is not evidence about reliability and this document does not claim it is.
+Both attempts are consistent with a free-tier T4 wall-clock/usage limit rather
+than with a bug: the same code at m=256 ran 5.6 h on the same card two nights
+earlier, and the run log shows a clean optimisation in progress at the moment
+the session disappeared.
+
+If the thesis needs the three-point curve, run m_train = 128 with
+--batch-chunk 8, n_starts = 2 and max_evals = 170 on a paid or longer-lived
+runtime, then certify whatever wins on fresh seeds as was done here.

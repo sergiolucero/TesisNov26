@@ -71,6 +71,7 @@ class SpecIntegrity(unittest.TestCase):
             "paper_1well_m64": "run_paper_torch",
             "big_capacity": "run_paperGPU_big_a100f64",
             "c2001_m256_t4": "run_2001_m256_t4",
+        "c2001_m128_t4": "run_2001_m128c_t4",
         }
         for label, run in cases.items():
             spec = certify_gpu.SPEC[label]

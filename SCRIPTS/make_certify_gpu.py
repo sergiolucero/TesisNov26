@@ -202,7 +202,7 @@ def main() -> int:
         "t4": "paperGPU_2well,paper_4well,paper_1well_m256,paper_1well_m64,"
               "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,compass_six_M128,"
               "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"
-              "c2001_uniform_180,c2001_capacity_200,c2001_m256_t4",
+              "c2001_uniform_180,c2001_capacity_200,c2001_m128_t4,c2001_m256_t4",
         "a100": "paper_4well,paper_1well_m256,paper_1well_m64,paperGPU_2well,"
                 "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,"
                 "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"

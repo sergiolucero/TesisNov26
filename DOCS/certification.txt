@@ -286,3 +286,40 @@ Settling it costs one more afternoon of GPU and a 128-scenario certificate; unti
 then the thesis should say "raising M by a factor of four fixed it" and not
 "reliability improves monotonically with M", which these three rows do not
 support.
+
+CROSS-PRECISION TWIN OF THE M=256 CERTIFICATE: BLOCKED, AND HOW
+===============================================================
+The T4 float32 certificate above (0.9844, n=2048, seeds 609216-611263) has no
+float64 twin.  The A100 re-score was launched on seeds 611328-613375 and never
+ran:
+
+  2026-12-07 14 provisioning attempts   every one a 503 Service Unavailable
+  2026-12-08  8 further attempts (card bat, 120 s spacing)   8 x 503
+  2026-12-08  direct session probe      "Backend rejected accelerator 'A100'.
+                                        You may not have quota or entitlement
+                                        for this accelerator on your account."
+  2026-12-08  T4 probe                  still 503 (a fleet-wide outage that
+                                        afternoon, not an A100-specific one)
+
+The last message is a different failure from the ones before it: not capacity
+pressure but an entitlement/quotas response, so waiting out a busy afternoon will
+not fix it.  Both the m=128 rung (previous section) and this twin died on the
+same outage.
+
+What that costs the argument: nothing about the verdict, which is T4 float32 and
+nine points clear of the gate, and whose float32-vs-float64 agreement on this
+problem has never been worse than 2e-5 in per-scenario cost (the 76 m3/d twin
+measured 644 949 against 644 971).  What it costs the *method* claim is the one
+thing the thesis has been careful about everywhere else: this policy's reliability
+has been measured on one precision and one card.
+
+A float64 re-score that does not need the fleet, for whenever it is wanted:
+
+    python SCRIPTS/certify_gpu.py --card local --dtype float64 \
+        --seed0 612352 --scenarios 512 --workers 1 --jobs c2001_m256_t4 \
+        --out out3d_colab/certify_2001_m256_f64
+
+512 scenarios at the local CPU rate (~8 s/scenario in float64 on the 64x32x16
+grid) is about 70 minutes and gives a Wilson half-width of ~1.2 points, i.e.
+$\pm$0.012 around 0.984: enough to confirm the gate clearance at lower resolution
+than the T4 certificate, and not a substitute for the full 2048.

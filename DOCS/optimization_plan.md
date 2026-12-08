@@ -287,6 +287,16 @@ exact MINLP objective; the sigmoid solution converges as
 **Deliverables:** `stoch/surrogate.py`, `out/opt/O5/fno/`,
 `out/opt/O5/surrogate_opt/`.
 
+**Status (2026-12-08):** implemented in `stoch/surrogate.py` with 12 tests in
+`tests/test_surrogate.py`; the module generates its own training data from the
+NumPy forward model, trains the operator, reports every gate O3 quantity, and
+optimizes the SAA objective with autodiff through the network.  Gate O3 is
+**not met** at the sizes run on CPU, and the measured numbers are in
+`DOCS/surrogate.md` together with the two structural reasons (the rate vector
+enters as a linear channel, and two of the four gate metrics are degenerate on
+the default compliance point).  Treat the gate as an open commitment, not as a
+passed box.
+
 **Gate O3:** field relative \(L^2\) \(\le5\%\); cost error \(\le2\%\);
 cleanup-time error \(\le5\%\); compliance-probability error \(\le1\%\);
 surrogate speedup \(\ge100\times\).

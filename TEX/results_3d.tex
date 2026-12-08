@@ -121,7 +121,7 @@ head constraint as the 2D runs.
     paperGPU\_level2 & $96\cdot48\cdot24=110\,592$ & 4096 & 64 / 128 & 9 & interrupted (Sec.~\ref{sec:3d-level3}) \\
     paperGPU\_big & $64\cdot128\cdot16=131\,072$ & 15\,292 & 64 / 128 & 9 & $0.070\to0.196$ (Sec.~\ref{sec:3d-big}) \\
     paperGPU\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & $\mathbf{q}^*=\mathbf{0}$: record withdrawn (Sec.~\ref{sec:3d-level3}) \\
-    paperGPU\_2001 & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.898$: certified fail (Sec.~\ref{sec:3d-2001}) \\
+    paperGPU\_2001 & $64\cdot32\cdot16=32\,768$ & 3936 & 64 / 128 & 9 & $0.898$: $M_{\text{train}}$ too small (Sec.~\ref{sec:3d-2001}) \\
     paperGPU\_2001\_level3 & $128\cdot64\cdot32=262\,144$ & 7784 & 64 / 128 & 9 & abandoned (Sec.~\ref{sec:3d-2001}) \\
     \bottomrule
   \end{tabular}
@@ -1387,21 +1387,197 @@ this problem poses, and unlike Section~\ref{sec:3d-big} the money does buy
 something: the wide box could not reach $0.2$ at full capacity, this one reaches
 $0.90$ at $38\%$ of capacity.
 
-\emph{It still misses the gate, and now we can say so with confidence.} At
-$n=128$ the policy scores $0.8984$ --- $115$ of $128$ test scenarios --- and the
-Wilson interval $[0.834,\,0.940]$ has its upper limit sitting exactly on the
-$0.94$ gate, so that sample alone could not decide. Re-scoring both policies on
-$2048$ fresh scenarios (Section~\ref{sec:3d-certify}, $1024$ per card, pooled)
-settles it: the policy the A100 search returned measures
+\emph{It misses the gate, and the certificate says so --- but read the \emph{train}
+column first.} At $n=128$ the policy scores $0.8984$ --- $115$ of $128$ test
+scenarios --- and the Wilson interval $[0.834,\,0.940]$ has its upper limit
+sitting exactly on the $0.94$ gate, so that sample alone could not decide.
+Re-scoring both policies on $2048$ fresh scenarios (Section~\ref{sec:3d-certify},
+$1024$ per card, pooled) settles it: the policy the A100 search returned measures
 $0.8975$ with interval $[0.8836,\,0.9099]$, the one the T4 search returned
-$0.8994$ with $[0.8856,\,0.9117]$. Both intervals lie entirely below the gate,
-which makes this the one pumping design in the chapter whose failure is
-\emph{certified} rather than merely observed --- the counterpart, at
-$76$~m$^3$/d of effort, of the wide box's $0.196$ at full capacity. And the two
-sample sizes agree: unlike the earlier point-source rows, where $128$ scenarios
-were misleading by up to five points in both directions, these estimates were
-within half a point of the large-ensemble value. A point estimate can be lucky;
-it is the interval that was uninformative.
+$0.8994$ with $[0.8856,\,0.9117]$. Both intervals lie entirely below the gate, so
+at $76$~m$^3$/d of effort this design is not compliant, and unlike the earlier
+rows the failure is not small-sample luck in the \emph{measurement}.
+
+Yet the same table reports train reliability $0.9688$ on $64$ scenarios. The
+policy holds on the sample the optimizer could see and fails on the sample it
+could not, by seven points. The next two subsections take that gap seriously,
+because it names a failure mode of the method rather than a property of the
+aquifer.
+
+\subsection{More water, or a bigger sample?}
+
+The certificate above is a verdict on a \emph{policy}, and it is easy to read it
+as a verdict on the \emph{problem}. Two explanations survive the measurement and
+have opposite consequences for an operator: either the aquifer needs more than
+$76$~\mth\ of extraction, or the $64$-scenario archive on which the search was
+run was too optimistic and the policy is simply under-designed. The first says
+build a bigger plant; the second says rerun the search.
+
+It is tempting to test the first by allowing more water. But the optimizer was
+never capacity-limited: \texttt{Q\_max} is $200$~\mth\ and the run used $38\%$
+of it, so raising the ceiling cannot change what the search chose. The ceiling is
+therefore not the thing to vary; the \emph{design} is. To separate capacity from
+search, five \emph{uniform} designs were certified directly --- all nine wells at
+equal rates --- with no optimization at all, each on fresh held-out scenarios
+(Table~\ref{tab:3d-2001-ladder}).
+
+\begin{table}[t]
+  \centering
+  \caption{The uniform capacity ladder on the 2001 problem. Same grid, same
+  wells, same compliance lattice as Table~\ref{tab:3d-2001}; only the pumping
+  vector changes, and it is uniform. Bands are fresh held-out seeds, disjoint
+  from training, test and from every earlier certificate. The last row is the
+  optimizer's design under the raised archive of
+  Section~\ref{sec:3d-2001-m256}.}
+  \label{tab:3d-2001-ladder}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}llrrr@{}}
+    \toprule
+    design & total $\sum q$ (\mth) & $n$ & reliability & Wilson $95\%$ \\
+    \midrule
+    optimizer, $M_{\text{train}}=64$  & $76.17$  & $2048$ & $0.8975$ & $\wif{0.8836, 0.9099}$ \\
+    \midrule
+    uniform & $90$    & $2048$ & $0.7197$ & $\wif{0.6999, 0.7388}$ \\
+    uniform & $112.5$ & $2048$ & $0.7979$ & $\wif{0.7799, 0.8147}$ \\
+    uniform & $135$   & $2048$ & $0.8711$ & $\wif{0.8559, 0.8849}$ \\
+    uniform & $180$   & $5120$ & $0.9252$ & $\wif{0.9177, 0.9321}$ \\
+    uniform & $200$   & $5120$ & $0.9463$ & $\wif{0.9398, 0.9521}$ \\
+    \midrule
+    optimizer, $M_{\text{train}}=256$ & $107.11$ & $2048$ & $\mathbf{0.9844}$ & $\wif{0.9780, 0.9889}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Three things come out of that table, and the third is the one that decides the
+question.
+
+\emph{Reliability rises with water, and the design cap is still not enough.}
+The ladder is monotone and every step except the last is statistically resolved
+(adjacent-rung two-proportion tests, all $p<10^{-4}$ except $180\to200$ at
+$p=0.015$). But even $200$~\mth\ --- the full plant, all nine wells,
+$54\%$ more water than the optimizer chose --- measures $0.9463$ with lower
+bound $0.9398$, two tenths of a point under the gate. Uniform $180$ is
+certifiably \emph{below} it at $n=5120$. So within the uniform family nothing
+certifies, which is a statement worth having but not the statement we wanted.
+
+\emph{Water is not the controlling variable; placement is.} Uniform $90$~\mth\
+scores $0.7197$ while the optimizer's concentrated $76.17$~\mth\ scores
+$0.8975$: eighteen points of reliability from \emph{less} water, on the same
+aquifer, same grid, same lattice. A ladder that holds the design fixed while it
+moves the total therefore measures the design's weakness, not the problem's
+difficulty. The question "how much extraction does this plume need?" has no
+answer independent of where the extraction is; the concentrated four-well shapes
+are not a point on this ladder, they are a different axis.
+
+\emph{The failure was the sample.} The twin's own table already said so:
+train reliability $0.9688$ on $M=64$, test $0.8984$ on $128$. The mechanism is
+visible in the objective, $\mathbb{E}[J] + \rho\,\max(\mathrm{CVaR}_G, 0)^2$
+with $\rho=10^{6}$ and $\mathcal{G}$ in mg/L. At the optimum the training
+CVaR is $+0.070$~mg/L, so the penalty contributes
+$10^{6}\times0.0049\approx4.9\times10^{3}$ --- negligible against an objective of
+$6.5\times10^{5}$, and exactly zero in gradient: the squared hinge is flat at
+its own boundary, so the search has no incentive to buy margin it cannot see. On
+held-out scenarios the same policy has $\mathrm{CVaR}_G=+1.41$~mg/L. The
+$64$-scenario archive reported a constraint that was barely active; the
+population reports one that is active and expensive. The optimizer did what it
+was asked and the sample asked the wrong question.
+
+\subsection{Raising the training archive}\label{sec:3d-2001-m256}
+
+If that reading is right, the fix is not a bigger plant but a bigger archive. The
+same preset was therefore rerun with a single change, $M_{\text{train}}=64\to256$
+(the $256$ training seeds contain the original $64$, so this is a nested
+design), everything else fixed: same grid, same nine wells, same lattice, same
+three-start compass protocol, same test archive.
+
+\begin{table}[t]
+  \centering
+  \caption{Same problem, same code, only $M_{\text{train}}$ changes. Costs in the
+  units of the paper preset; the last two rows are the certificate on fresh
+  held-out seeds, not the run's own test set.}
+  \label{tab:3d-2001-m256}
+  \footnotesize
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{@{}lrr@{}}
+    \toprule
+    & $M_{\text{train}}=64$ & $M_{\text{train}}=256$ \\
+    \midrule
+    penalized objective $f^*$   & $649\,731$ & $758\,192$ \\
+    $\mathbf{q}^*$ (\mth)        & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,0,0,0,31.95,14.98,41.16,19.03]$ \\
+    total pumping               & $76.17$ & $107.11$ \\
+    active wells                & $4$ & $4$ \\
+    share of plant capacity     & $38\%$ & $54\%$ \\
+    train reliability           & $0.9688$ ($M{=}64$) & $0.9883$ ($M{=}256$) \\
+    train CVaR$_G$ (mg/L)       & $+0.070$ & $+0.0258$ \\
+    test reliability            & $0.8984$ ($M{=}128$) & $0.9766$ ($M{=}128$) \\
+    test CVaR$_G$ (mg/L)        & $+1.41$ & $+0.1126$ \\
+    test mean $J$               & $644\,915$ & $757\,534$ \\
+    mean cleanup $\tau$ (d)     & $2300$ & $1992$ \\
+    \midrule
+    certified ($n=2048$)        & $0.8975$ $\wif{0.8836, 0.9099}$ & $0.9844$ $\wif{0.9780, 0.9889}$ \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+Table~\ref{tab:3d-2001-m256} is the result. Four times the archive moves test
+reliability from $0.8984$ to $0.9766$ and the reliability gap from $7.1$ to
+$1.2$ points; the CVaR gap collapses from $1.34$ to $0.087$~mg/L, a factor of
+fifteen. Certified on $2048$ fresh scenarios the new policy measures $0.9844$
+with interval $[0.9780,\,0.9889]$ --- the whole interval above the gate, not a
+straddle. The 2001 problem is remediable, and the earlier verdict was a statement
+about one under-sampled optimization.
+
+\emph{The direction of the correction is the interesting part.} More samples did
+not buy a \emph{cheaper} certifying policy, which is what a variance-reduction
+intuition would suggest. They bought a \emph{thirstier} one: $107$~\mth\ instead
+of $76$, $17.5\%$ more expected cost, and two wells that the small sample had left
+idle. The $64$-scenario optimum was not a cheap design that fell short; it was an
+\emph{under-sized} design that a small sample had declared sufficient, and the
+price of finding out is the $17.5\%$. This is the mirror image of the usual
+overfitting story, in which the optimizer exploits a sample constraint to spend
+\emph{too little}: here the exploit is a real saving on paper that does not exist
+in the aquifer.
+
+\emph{And it still beats the ladder.} At $107$~\mth\ the concentrated design
+scores $0.9844$; uniform $180$~\mth\ scores $0.9252$ and uniform $200$
+$0.9463$. Nearly twice the water for a worse answer. Any statement of the form
+"this plume needs $X$ cubic metres per day" is therefore a statement about a
+family of designs, and this chapter can now say which family matters.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figs/t2001_capacity_ladder.png}
+  \caption{Reliability against total extraction on the 2001 problem, with Wilson
+  $95\%$ intervals: the uniform ladder (squares) and the two optimized
+  concentrated designs (circles). The dotted line is the ladder's mean cost on a
+  twin axis. The concentrated $107$~\mth\ design clears the $0.94$ gate by
+  four points while the uniform design needs nearly twice the water to miss it.}
+  \label{fig:3d-2001-ladder}
+\end{figure}
+
+\emph{What this does not establish.} The curve has two \emph{certified} points,
+not three. The $M_{\text{train}}=128$ arm was attempted three times: the first
+two sessions were reclaimed by the backend at about two hours with no artifact
+(although both were converging on the same basin, $85.94$ and $87.50$~\mth), and
+the third completed with a two-well $85.94$~\mth\ policy whose in-run test
+reliability was $0.906$ at $M=128$ --- \emph{below} the $M=64$ twin's held-out
+$0.898$ rather than above it, which is why that arm is reported as an observation
+and not as a rung. It could not be certified: both accelerator classes returned
+``service unavailable'' for the whole of the following afternoon, so the middle
+of the curve remains unmeasured where it matters. What the three attempts do say
+together is that the sample-size effect is not smooth --- $128$ scenarios still
+sit on the sample constraint ($\mathrm{CVaR}_G=+0.095$ against $+1.555$ held
+out) --- which is consistent with the fix being a threshold between $128$ and
+$256$ rather than a gradual improvement, and is the one place in this section
+where the evidence is thinner than the claim it suggests. The A100 float64 re-score of the
+$M=256$ policy never provisioned (fourteen consecutive ``service unavailable''
+responses), so the certificate is T4 float32; the two cards have never disagreed
+by more than $2\times10^{-5}$ in per-scenario cost on this problem, which is why
+that is a limitation and not a doubt. Finally, a positive CVaR margin
+(\texttt{--cvar-margin}, committed and tested) is the cheaper estimator-level fix
+for a regime where the archive cannot be enlarged; it was not needed here and is
+not reported as a result.
 
 \subsection{What the two cards say about precision}
 
@@ -1475,15 +1651,39 @@ that a loss costs seventy minutes instead of four hours.
 
 \subsection{What this section establishes}
 
-Three things, and it is worth separating them. The formulation works: an initial
+Five things, and it is worth separating them. The formulation works: an initial
 field, a removed source and a monitoring lattice over the footprint produce a
 well-posed remediation problem on both cards, with the same decision-relevant
 answer to five figures. The constraint placement is the modelling decision that
 matters: the same instance is vacuous or demanding depending on where the lattice
 is, and no amount of optimization recovers a constraint that monitors empty
-water. And the reliability gate is not cleared: $76$~m$^3$/d, treatment-dominated
-and cap-limited, converts a $10\%$ compliant aquifer into a $90\%$ one, which is
-a real improvement and short of what the thesis asked for.
+water. The problem is remediable: a $107$~\mth\ design in four wells holds
+$0.9844$ with the whole interval above the gate, so this is the one case in the
+chapter where the thesis's own target is met on a plume that already existed.
+
+That last result was not obtained on the first try, and the way the first attempt
+failed is the fourth finding, the one that generalizes. The $M_{\text{train}}=64$
+search returned a policy that held on $64$ scenarios and failed on $2\,048$, by
+seven points, and the certificate had to be what caught it. Nothing in the
+optimization's own output distinguished that policy from a good one: the run
+reported its train reliability, its gates passed on the test sample, and the
+denominator of the failure was invisible. The uniform capacity ladder --- five
+fixed designs certified with no search at all --- was what excluded the obvious
+alternative explanation, and it excluded it in an unexpected direction: more
+water does not buy compliance, because the uniform family needs nearly twice
+the extraction of the concentrated one to score \emph{worse}.
+
+So the fifth finding is about the method rather than the case. A chance
+constraint evaluated on $M$ scenarios is a constraint on $M$ draws, and an
+optimizer will sit exactly on it --- the squared hinge is flat there, so it costs
+nothing to stop at the boundary and it costs nothing to be wrong about it. The
+remedy that worked here was raising $M$ by a factor of four, which did not
+sharpen an estimate so much as change the decision: the search moved $31$~\mth\
+of water it had previously left idle, and paid $17.5\%$ more to become compliant.
+A practitioner's version of this chapter's conclusion is therefore shorter than
+the chapter: \emph{optimize on a sample big enough to be wrong about nothing that
+matters, then certify on a sample the optimizer has never seen} --- and expect the
+second step to change the answer, not merely to confirm it.
 
 \section{What the plume movie shows}
 
@@ -1689,8 +1889,13 @@ claimed.
     neither clears the $0.94$ gate as an interval. Re-scored on $2\,048$ held-out
     scenarios (Section~\ref{sec:3d-certify}) four of the pumping policies do
     clear it ($0.9565$ to $0.9731$) and two fail with intervals entirely below
-    it: the wide box ($0.1963$) and the history-mode policy of
-    Section~\ref{sec:3d-2001} ($0.8975$ and $0.8994$). The $8{,}000$-cell policy
+    it: the wide box ($0.1963$) and the $M_{\text{train}}=64$ history-mode policy
+    of Section~\ref{sec:3d-2001} ($0.8975$ and $0.8994$). The second of those is
+    now the chapter's sharpest example of the same lesson from the other side:
+    raising $M_{\text{train}}$ to $256$ produced a $107$~\mth\ policy that
+    certifies at $0.9844$ $\wif{0.9780, 0.9889}$, so what failed was the sample
+    and not the formulation (Section~\ref{sec:3d-2001-m256}). The $8{,}000$-cell
+    policy
     measures $0.9204$ $[0.9079,\,0.9314]$ there, its upper bound below the gate,
     and that failure is attributed to $\alpha M_{\text{train}}=1.2$ rather than to
     a bad policy. The lesson is Section~\ref{sec:3d-certify}'s: the gate is a

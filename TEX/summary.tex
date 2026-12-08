@@ -184,7 +184,7 @@ scenarios) left no policy file, so its status is \emph{uncertified}.
 policy, with relative differences in mean cost $\le 1.6\times10^{-4}$: at these
 model sizes double precision buys fidelity, not different answers.}
 
-\section*{A plume that already exists: the one certified failure with a policy}
+\section*{A plume that already exists: from a certified failure to a certified policy}
 
 Every run above grows its plume during the optimization horizon. The ``2001''
 problem inverts that: a contaminant spreads for five unpumped years, the source
@@ -200,7 +200,7 @@ cost ($355\,518$ of $644\,915$) and a mean cleanup of $2300$\,d. Against a
 do-nothing cost of $149\,874$ that is a factor of $4.3$ for a reliability gain
 from $0.102$ to $0.898$.
 
-Re-scored on $2048$ fresh scenarios ($1024$ per card, pooled), the policy is
+Re-scored on $2048$ fresh scenarios ($1024$ per card, pooled), that policy is
 \emph{certified} below the gate: $0.8975$ with Wilson interval
 $\wif{0.8836, 0.9099}$ for the policy the A100 search returned, and $0.8994$
 $\wif{0.8856, 0.9117}$ for the T4 one. Both intervals lie entirely under $0.94$.
@@ -210,6 +210,47 @@ took ten times the sample to turn a coin-flip interval into a verdict. float32
 and float64 again agree within sampling noise ($0.6$ points apart, mean cost to
 $2\times10^{-5}$), so the failure is a property of the policy, not of the
 arithmetic.
+
+It is not a property of the problem either, and finding that out took two more
+experiments. A capacity ladder --- five \emph{uniform} nine-well designs at
+$90$--$200$\,\mth, certified directly with no search --- excluded the reading
+``the aquifer needs more water'': the ladder is monotone but the full plant
+reaches only $0.9463$ $\wif{0.9398, 0.9521}$, its lower bound under the gate,
+while uniform $180$\,\mth\ is certifiably below it. The ladder also showed that
+water is the wrong axis: uniform $90$\,\mth\ scores $0.7197$, eighteen points
+\emph{worse} than the optimizer's concentrated $76.17$\,\mth, so placement, not
+total extraction, controls the answer.
+
+The reading that survived is the one the twin's own table already suggested:
+train reliability $0.9688$ on $M_{\text{train}}=64$ against test $0.8984$, with a
+training CVaR of $+0.070$\,mg/L against $+1.41$ held out. The squared-hinge
+penalty $\rho\max(\mathrm{CVaR}_G,0)^2$ is flat at its boundary, so the search had
+no reason to buy margin it could not see. Raising only $M_{\text{train}}$, from
+$64$ to $256$, changed the decision: the new policy pumps $107.11$\,\mth\ over
+four downstream wells, costs $17.5\%$ more ($757\,534$ against $644\,915$
+$\mathbb{E}[J]$), cuts the CVaR gap by a factor of fifteen and the reliability gap
+from $7.1$ to $1.2$ points. Certified on another $2048$ fresh scenarios it
+measures $\mathbf{0.9844}$ $\wif{0.9780, 0.9889}$ --- the whole interval above
+the gate.
+
+So the arc of this case study is the thesis's own methodological claim, told from
+the inside: a chance-constrained optimizer sat on its sample constraint, passed
+its own gates, and was wrong by seven points; the audit caught it; and the fix
+was not more capacity but more scenarios. The direction of the correction is the
+part worth remembering. More samples did not find a cheaper compliant policy,
+they found a thirstier one --- the small-sample optimum was \emph{under-sized},
+not over-spent --- at $107$\,\mth\ still scoring $0.9844$ where uniform $200$
+\,\mth\ scores $0.9463$. Two limits are stated plainly. The sample-size curve has two
+\emph{certified} points: the $M_{\text{train}}=128$ arm completed on a third
+attempt with a two-well $85.94$\,\mth\ policy, but its in-run held-out
+reliability was $0.906$ --- no better than the $M=64$ twin --- and it could not be
+certified, because both accelerator classes were unavailable for the whole of the
+next afternoon. The middle of the curve therefore stays an observation, and the
+fact that $128$ scenarios still over-fill the constraint
+($\mathrm{CVaR}_G=+0.095$ against $+1.555$ held out) suggests the fix is a
+threshold rather than a gradual improvement. And the certificate is T4 float32
+because the A100 never provisioned, a card difference that has never exceeded
+$2\times10^{-5}$ in per-scenario cost on this problem.
 
 \section*{What is excluded, and why}
 

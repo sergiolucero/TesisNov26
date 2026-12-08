@@ -181,6 +181,14 @@ than with a bug: the same code at m=256 ran 5.6 h on the same card two nights
 earlier, and the run log shows a clean optimisation in progress at the moment
 the session disappeared.
 
-If the thesis needs the three-point curve, run m_train = 128 with
---batch-chunk 8, n_starts = 2 and max_evals = 170 on a paid or longer-lived
-runtime, then certify whatever wins on fresh seeds as was done here.
+A third attempt (one start, the zero start, 200 evals, 70 min) DID complete on
+2026-12-08 and produced a two-well 85.94 m3/d policy with f* = 689 587 --- but
+its in-run held-out reliability was 0.906, no better than the m=64 twin, and it
+could not be certified because Colab returned 503 on both accelerator classes for
+the whole afternoon.  The three rows are laid out in the last section of
+DOCS/certification.txt.  The short version: the 64 -> 256 jump is a threshold,
+not a smooth curve, and the middle of it is unmeasured.
+
+If the thesis needs the three-point curve, certify `c2001_m128_t4` (spec entry
+already committed, seeds 612352-614399 reserved) on whatever runtime is next
+available; the policy is baked in and the job needs no new run.

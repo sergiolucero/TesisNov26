@@ -704,6 +704,8 @@ def main() -> int:
     ap.add_argument("--opt-iters", type=int, default=200)
     ap.add_argument("--out", default=str(ROOT / "out" / "opt" / "O5"))
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--load", default=None,
+                    help="skip training and load a saved state_dict")
     args = ap.parse_args()
 
     from .config import load_config
@@ -736,11 +738,20 @@ def main() -> int:
                          stride=args.stride, log=log)
     log(f"[o5] test set : {d_te.n_samples} samples (held-out scenarios AND rates)")
 
-    t0 = time.time()
-    model, hist = train_surrogate(d_tr, epochs=args.epochs, width=args.width,
-                                  layers=args.layers, log=log)
-    train_s = time.time() - t0
-    log(f"[o5] trained {args.epochs} epochs in {train_s:.0f}s")
+    if args.load:
+        model = FNO2d(d_tr.x.shape[1], d_tr.y.shape[1], width=args.width,
+                      layers=args.layers)
+        model.load_state_dict(torch.load(args.load, map_location="cpu"))
+        model.eval()
+        hist = {"epoch": [], "train": [], "val": []}
+        train_s = 0.0
+        log(f"[o5] loaded {args.load} (training skipped)")
+    else:
+        t0 = time.time()
+        model, hist = train_surrogate(d_tr, epochs=args.epochs, width=args.width,
+                                      layers=args.layers, log=log)
+        train_s = time.time() - t0
+        log(f"[o5] trained {args.epochs} epochs in {train_s:.0f}s")
 
     Path(args.out, "fno").mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), Path(args.out) / "fno" / "model.pt")
@@ -756,10 +767,12 @@ def main() -> int:
     _predict(model, d_te, idx)
     t_sur = (time.time() - t) / len(idx)
     sub = min(8, len(idx))
+    # like for like: the archive is built once and reused, so this measures the
+    # transport solve the surrogate replaces and not the flow factorisation
+    arch_te = Archive(grid, aq, wells, scen_te, fwd)
     t = time.time()
     for k in range(sub):
-        evaluate_scenario(Archive(grid, aq, wells, [scen_te[int(d_te.scen[idx[k]])]], fwd),
-                          0, d_te.q[idx[k]], cost, keep=True)
+        evaluate_scenario(arch_te, int(d_te.scen[idx[k]]), d_te.q[idx[k]], cost, keep=True)
     t_fv = (time.time() - t) / sub
     log(f"[o5] speed: {t_sur * 1e3:.1f} ms/sample vs FV {t_fv * 1e3:.1f} ms "
         f"= {t_fv / max(t_sur, 1e-9):.1f}x (gate 100x)")
@@ -773,7 +786,7 @@ def main() -> int:
 
     arch = Archive(grid, aq, wells, scen_tr, fwd)
     t = time.time()
-    ev = evaluate_archive(arch, opt["q"], cost, alpha=alpha, alpha_h=alpha_h)
+    ev = evaluate_archive(arch, opt["q"], cost)
     fv_s = time.time() - t
     log(f"[o5] FV check: mean J {ev.mean_J:.6g}, reliability {ev.reliability:.4f}, "
         f"{fv_s:.1f}s")
@@ -796,7 +809,7 @@ def main() -> int:
                           "objective": opt["objective"]},
         "fv_check": {"mean_J": ev.mean_J, "reliability": ev.reliability,
                      "seconds": round(fv_s, 2)},
-        "history": {k: v[-1] for k, v in hist.items()},
+        "history": {k: (v[-1] if v else None) for k, v in hist.items()},
     }
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     log(f"[o5] wrote {out / 'report.json'}")

@@ -237,3 +237,52 @@ the conservative card (float32, lower throughput).
 Reproduce: SCRIPTS/_certify_spec.json job c2001_m256_t4 (q and wells baked from
 run_2001_m256_t4/policy.json), SPECIntegrity in tests/test_certify.py pins it to
 that run, and out3d_colab/cert2001_m256.bat is the launch script.
+
+THE 2001 PROBLEM: THE M_TRAIN = 128 RUNG, AND WHY IT IS UNCERTIFIED
+===================================================================
+The m_train arm above (64 -> 256) left the obvious gap: where does the sample
+stop being the problem?  A 128-scenario arm was attempted three times.
+
+  attempt 1  three starts, 203 evals each, 13.9 s/eval.  Start 1 reached
+             85.94 m3/d (f = 691 785) at eval 180/203; the session was reclaimed
+             by the backend mid-start-2 with no artifact.
+  attempt 2  two starts, 170 evals.  Start 1 reached 87.50 m3/d (f = 694 818),
+             reproducing attempt 1 to 1.6 m3/d; the session then vanished at
+             about two hours of job time, again with no artifact.
+  attempt 3  one start (the zero start, which found the best basin in both
+             earlier attempts), 200 evals, budget 70 min.  COMPLETED in 3163 s:
+             q* = [0, 0, 48.4375, 0, 0, 0, 0, 37.5, 0], sum 85.9375 m3/d over two
+             wells, f* = 689 587 (J_train 680 562, J_test 680 586, gap 3.5e-5).
+
+That policy was never certified.  Its certifier job is in the spec as
+c2001_m128_t4 (seeds 612352-614399 reserved), and eight provisioning attempts on
+T4 plus eight on A100 all returned 503 Service Unavailable through the afternoon
+of 2026-12-08 -- the card-side outage that also killed the A100 float64 re-score
+of the m=256 policy.  No reliability claim is made for it.
+
+Its in-run numbers are still worth recording, because they are not what the
+sample-size story predicts:
+
+                        M_train   sum q*   train rel   test rel (M=128)   train CVaR   test CVaR
+    twin                   64      76.17     0.9688         0.8984            0.070        1.41
+    arm B                  128      85.94     0.9688         0.9063            0.095        1.555
+    arm A                  256     107.11     0.9883         0.9766            0.026        0.113
+
+At 128 scenarios the policy uses more water than the 64-scenario one and is
+still no more reliable out of sample, and its CVaR gap is if anything worse
+(+0.095 against +1.555, versus +0.070 against +1.41).  The 64 -> 256 jump is not
+a smooth function of M: it is a threshold that falls somewhere between 128 and
+256.  Two readings survive, and this sample cannot separate them:
+
+* alpha*M is the reason.  At alpha = 0.05 the CVaR estimator averages the worst
+  0.05*M scenarios, i.e. 3.2 at M=64, 6.4 at M=128 and 12.8 at M=256.  The tail
+  that decides compliance is only resolved at the larger M; below it the search
+  optimises against a handful of draws.
+* The search itself gets a better optimum with more draws regardless of the
+  estimator, which would show up as the 64 -> 256 cost jump (+17.5%) rather than
+  as a threshold.
+
+Settling it costs one more afternoon of GPU and a 128-scenario certificate; until
+then the thesis should say "raising M by a factor of four fixed it" and not
+"reliability improves monotonically with M", which these three rows do not
+support.

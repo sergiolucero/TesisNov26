@@ -1549,28 +1549,45 @@ family of designs, and this chapter can now say which family matters.
   \centering
   \includegraphics[width=0.86\linewidth]{figs/t2001_capacity_ladder.png}
   \caption{Reliability against total extraction on the 2001 problem, with Wilson
-  $95\%$ intervals: the uniform ladder (squares) and the two optimized
-  concentrated designs (circles). The dotted line is the ladder's mean cost on a
-  twin axis. The concentrated $107$~m$^3$/d\ design clears the $0.94$ gate by
-  four points while the uniform design needs nearly twice the water to miss it.}
+  $95\%$ intervals: the uniform ladder (squares) and the three optimized
+  concentrated designs (circles), whose sample sizes run $64$, $128$ and $256$
+  from left to right. The dotted line is the ladder's mean cost on a twin axis.
+  The $107$~m$^3$/d\ design clears the $0.94$ gate by four points while the
+  uniform design needs nearly twice the water to miss it, and the two smaller
+  arches --- more water than the $M=64$ policy, less reliable than it --- are the
+  reason the sample-size curve cannot be read as a trend.}
   \label{fig:3d-2001-ladder}
 \end{figure}
 
-\emph{What this does not establish.} The curve has two \emph{certified} points,
-not three. The $M_{\text{train}}=128$ arm was attempted three times: the first
-two sessions were reclaimed by the backend at about two hours with no artifact
-(although both were converging on the same basin, $85.94$ and $87.50$~m$^3$/d), and
-the third completed with a two-well $85.94$~m$^3$/d\ policy whose in-run test
-reliability was $0.906$ at $M=128$ --- \emph{below} the $M=64$ twin's held-out
-$0.898$ rather than above it, which is why that arm is reported as an observation
-and not as a rung. It could not be certified: both accelerator classes returned
-``service unavailable'' for the whole of the following afternoon, so the middle
-of the curve remains unmeasured where it matters. What the three attempts do say
-together is that the sample-size effect is not smooth --- $128$ scenarios still
-sit on the sample constraint ($\mathrm{CVaR}_G=+0.095$ against $+1.555$ held
-out) --- which is consistent with the fix being a threshold between $128$ and
-$256$ rather than a gradual improvement, and is the one place in this section
-where the evidence is thinner than the claim it suggests. The A100 float64 re-score of the
+\emph{The curve is not monotone, and that is the point.} The third point was
+obtained the hard way: the $M_{\text{train}}=128$ arm was lost twice to runtime
+reclamation (both attempts converging on the same basin, $85.94$ and
+$87.50$~m$^3$/d) before a single-start run completed with a two-well
+$85.94$~m$^3$/d\ policy, certified on fresh seeds at $n=2048$:
+\begin{equation}
+    M_{\text{train}}=128:\quad 0.8911\ \ [0.8769,\,0.9039],\qquad \text{mean } J = 680\,565 .
+\end{equation}
+That is \emph{rejected}, and it is \emph{below} the $M=64$ policy. Raising the
+archive from $64$ to $128$ scenarios bought nothing and cost reliability, so
+``more samples, better policy'' is false as stated. What the three points do
+separate is where the search stopped relative to its own constraint: the two runs
+that failed out of sample ($0.8975$ and $0.8911$) both ended with the sample
+$\mathrm{CVaR}_G$ sitting on the hinge, at $+0.070$ and $+0.095$~mg/L, against
+held-out values of $+1.41$ and $+1.555$; the run that certified ended at
+$+0.0258$, four times smaller, with a held-out value of $+0.113$. With
+$\alpha=0.05$ the CVaR averages the worst $0.05M$ scenarios --- $3.2$, $6.4$ and
+$12.8$ of them --- and three tail draws are a statistic with no usable gradient,
+so the compass search descends into a region that is feasible for those draws and
+feasible for the population only by luck. It was unlucky twice.
+
+The practical consequence is a change of diagnostic, not of recipe:
+\emph{look at where the train CVaR stopped, not at how many scenarios were
+drawn.} A run at $M=256$ that still finishes with $\mathrm{CVaR}_G$ on the hinge
+would be expected to fail out of sample, and that prediction is untested here ---
+one policy per sample size is not a controlled experiment, and the tail-count
+argument is a hypothesis fitted to three points.
+
+The A100 float64 re-score of the
 $M=256$ policy never provisioned (fourteen consecutive ``service unavailable''
 responses), so the certificate is T4 float32; the two cards have never disagreed
 by more than $2\times10^{-5}$ in per-scenario cost on this problem, which is why

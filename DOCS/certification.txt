@@ -238,88 +238,69 @@ Reproduce: SCRIPTS/_certify_spec.json job c2001_m256_t4 (q and wells baked from
 run_2001_m256_t4/policy.json), SPECIntegrity in tests/test_certify.py pins it to
 that run, and out3d_colab/cert2001_m256.bat is the launch script.
 
-THE 2001 PROBLEM: THE M_TRAIN = 128 RUNG, AND WHY IT IS UNCERTIFIED
+THE 2001 PROBLEM: THE M_TRAIN = 128 RUNG, AND A NON-MONOTONE CURVE
 ===================================================================
-The m_train arm above (64 -> 256) left the obvious gap: where does the sample
-stop being the problem?  A 128-scenario arm was attempted three times.
+The 64 -> 256 arm left the obvious gap: where does the sample stop being the
+problem?  A 128-scenario arm was attempted three times.
 
   attempt 1  three starts, 203 evals each, 13.9 s/eval.  Start 1 reached
              85.94 m3/d (f = 691 785) at eval 180/203; the session was reclaimed
-             by the backend mid-start-2 with no artifact.
+             mid-start-2 with no artifact.
   attempt 2  two starts, 170 evals.  Start 1 reached 87.50 m3/d (f = 694 818),
-             reproducing attempt 1 to 1.6 m3/d; the session then vanished at
-             about two hours of job time, again with no artifact.
+             reproducing attempt 1 to 1.6 m3/d, then the session vanished.
   attempt 3  one start (the zero start, which found the best basin in both
              earlier attempts), 200 evals, budget 70 min.  COMPLETED in 3163 s:
              q* = [0, 0, 48.4375, 0, 0, 0, 0, 37.5, 0], sum 85.9375 m3/d over two
-             wells, f* = 689 587 (J_train 680 562, J_test 680 586, gap 3.5e-5).
+             wells, f* = 689 587.
 
-That policy was never certified.  Its certifier job is in the spec as
-c2001_m128_t4 (seeds 612352-614399 reserved), and eight provisioning attempts on
-T4 plus eight on A100 all returned 503 Service Unavailable through the afternoon
-of 2026-12-08 -- the card-side outage that also killed the A100 float64 re-score
-of the m=256 policy.  No reliability claim is made for it.
+CERTIFIED 2026-12-10, fresh held-out seeds 612352-614399, n = 2048, T4 float32
+(730 s, 0.354 s/scenario):
 
-Its in-run numbers are still worth recording, because they are not what the
-sample-size story predicts:
+    c2001_m128_t4   reliability 0.8911 (1825/2048), Wilson [0.8769, 0.9039]
+                    mean J 680 565, mean tau 2328 d, mass balance 2.8e-5
 
-                        M_train   sum q*   train rel   test rel (M=128)   train CVaR   test CVaR
-    twin                   64      76.17     0.9688         0.8984            0.070        1.41
-    arm B                  128      85.94     0.9688         0.9063            0.095        1.555
-    arm A                  256     107.11     0.9883         0.9766            0.026        0.113
+That is REJECTED, and it is *below* the M=64 policy.  The curve is therefore not
+monotone, which contradicts what this document said before the certificate came
+back:
 
-At 128 scenarios the policy uses more water than the 64-scenario one and is
-still no more reliable out of sample, and its CVaR gap is if anything worse
-(+0.095 against +1.555, versus +0.070 against +1.41).  The 64 -> 256 jump is not
-a smooth function of M: it is a threshold that falls somewhere between 128 and
-256.  Two readings survive, and this sample cannot separate them:
+                    M_train   sum q*   train CVaR   held-out CVaR   certified
+    twin               64      76.17      0.070          1.41         0.8975 [0.8836, 0.9099]
+    arm B             128      85.94      0.095          1.555        0.8911 [0.8769, 0.9039]
+    arm A             256     107.11      0.026          0.113        0.9844 [0.9780, 0.9889]
 
-* alpha*M is the reason.  At alpha = 0.05 the CVaR estimator averages the worst
-  0.05*M scenarios, i.e. 3.2 at M=64, 6.4 at M=128 and 12.8 at M=256.  The tail
-  that decides compliance is only resolved at the larger M; below it the search
-  optimises against a handful of draws.
-* The search itself gets a better optimum with more draws regardless of the
-  estimator, which would show up as the 64 -> 256 cost jump (+17.5%) rather than
-  as a threshold.
+Two smaller arches both fail, and the middle one fails slightly harder than the
+smallest, so "reliability improves with M" is simply false here.  What separates
+arm A from the other two is not the sample size as such but where the search
+stopped relative to its own constraint:
 
-Settling it costs one more afternoon of GPU and a 128-scenario certificate; until
-then the thesis should say "raising M by a factor of four fixed it" and not
-"reliability improves monotonically with M", which these three rows do not
-support.
+  * at M = 64 and M = 128 the train CVaR_G ends at +0.070 and +0.095 mg/L, i.e.
+    sitting ON the hinge, and both held-out CVaRs are 1.4-1.6 mg/L -- the
+    population constraint is active and the sample never sees it;
+  * at M = 256 the train CVaR_G ends at +0.0258, four times smaller, and the
+    held-out CVaR collapses to +0.113.
 
-CROSS-PRECISION TWIN OF THE M=256 CERTIFICATE: BLOCKED, AND HOW
-===============================================================
-The T4 float32 certificate above (0.9844, n=2048, seeds 609216-611263) has no
-float64 twin.  The A100 re-score was launched on seeds 611328-613375 and never
-ran:
+The mechanism that fits is the tail count alpha*M, which is 3.2, 6.4 and 12.8
+scenarios at alpha = 0.05.  With three tail draws the empirical CVaR is a
+one-or-two-scenario statistic and its gradient is noise, so the compass search
+descends into a region that is feasible *for those draws*; whether that region
+is feasible for the population is luck, and it was unlucky twice.  Only when the
+tail has a dozen draws does the constraint gradient carry enough signal for the
+search to buy real margin -- which is what the 0.0258 shows.
 
-  2026-12-07 14 provisioning attempts   every one a 503 Service Unavailable
-  2026-12-08  8 further attempts (card bat, 120 s spacing)   8 x 503
-  2026-12-08  direct session probe      "Backend rejected accelerator 'A100'.
-                                        You may not have quota or entitlement
-                                        for this accelerator on your account."
-  2026-12-08  T4 probe                  still 503 (a fleet-wide outage that
-                                        afternoon, not an A100-specific one)
+This also disposes of a reading that the two-point version of this document
+invited: that the fix was "spend more samples".  It was not, in the sense of a
+dose-response.  It was that at 256 scenarios the optimiser could see enough of
+the tail to stop at a policy that clears its own sample constraint with margin,
+and the diagnostic for whether that happened is the train CVaR, not M.  A run at
+M = 256 that still ends with CVaR_G on the hinge would be expected to fail out of
+sample, and that hypothesis is untested.
 
-The last message is a different failure from the ones before it: not capacity
-pressure but an entitlement/quotas response, so waiting out a busy afternoon will
-not fix it.  Both the m=128 rung (previous section) and this twin died on the
-same outage.
-
-What that costs the argument: nothing about the verdict, which is T4 float32 and
-nine points clear of the gate, and whose float32-vs-float64 agreement on this
-problem has never been worse than 2e-5 in per-scenario cost (the 76 m3/d twin
-measured 644 949 against 644 971).  What it costs the *method* claim is the one
-thing the thesis has been careful about everywhere else: this policy's reliability
-has been measured on one precision and one card.
-
-A float64 re-score that does not need the fleet, for whenever it is wanted:
-
-    python SCRIPTS/certify_gpu.py --card local --dtype float64 \
-        --seed0 612352 --scenarios 512 --workers 1 --jobs c2001_m256_t4 \
-        --out out3d_colab/certify_2001_m256_f64
-
-512 scenarios at the local CPU rate (~8 s/scenario in float64 on the 64x32x16
-grid) is about 70 minutes and gives a Wilson half-width of ~1.2 points, i.e.
-$\pm$0.012 around 0.984: enough to confirm the gate clearance at lower resolution
-than the T4 certificate, and not a substitute for the full 2048.
+Operational note, for whoever repeats this: the certificate had to be recovered
+by hand.  The Colab CLI on this workstation lost its own package
+(`ModuleNotFoundError: No module named 'colab_cli'`, a half-removed
+`~oogle_colab_cli` dist-info left behind), so the .bat's download step returned
+rc=1 while the run itself succeeded.  The finished `--keep` session survived, the
+CLI was repaired with `pip install --force-reinstall google-colab-cli==0.8.0`,
+the zip fetched from `content/out3d_colab/certify_2001_m128/certify_results.zip`,
+and the session then stopped -- a live session that is not stopped keeps the only
+free GPU slot and every later launch fails 'Allocation refused'.

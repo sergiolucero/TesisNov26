@@ -159,10 +159,10 @@ WHAT THIS DOES NOT ESTABLISH
 ----------------------------
 One draw at one sample size, on one card, with one seed block.  The claim
 "m_train = 256 suffices for the 2001 problem" is supported by a certificate at
-0.9844 [0.9780, 0.9889]; the claim "m_train = 128 would not" is NOT supported.
+0.9844 [0.9780, 0.9889]; the claim "m_train = 256 is necessary" is not, and the
+128 rung now shows why that distinction matters.
 
-The middle point was attempted twice and neither attempt survived, so the
-evidence is a curve with two points, not three:
+The middle point took three attempts.  The first two did not survive:
 
   attempt 1  m_train 128, 3 starts, 203 evals/start, 13.9 s/eval.
              Start 1 converged to 85.94 m3/d (f = 691 785) at eval 180/203;
@@ -172,23 +172,32 @@ evidence is a curve with two points, not three:
              reproducing attempt 1 to within 1.6 m3/d; the session then
              vanished at ~2 h of job time with no zip, again mid-run.
 
-What that leaves is a reproducible *direction*, not a certificate: the 128 arm
-lands at 86-88 m3/d, between m=64's 76.17 and m=256's 107.11.  The sample-size
-effect looks monotone, which is what the theory predicts, but an uncertified
-policy is not evidence about reliability and this document does not claim it is.
-Both attempts are consistent with a free-tier T4 wall-clock/usage limit rather
-than with a bug: the same code at m=256 ran 5.6 h on the same card two nights
-earlier, and the run log shows a clean optimisation in progress at the moment
-the session disappeared.
+Both losses were consistent with a free-tier T4 wall-clock/usage limit rather
+than a bug: the same code at m=256 ran 5.6 h on the same card two nights earlier,
+and the run log shows a clean optimisation in progress at the moment the session
+disappeared.
 
-A third attempt (one start, the zero start, 200 evals, 70 min) DID complete on
-2026-12-08 and produced a two-well 85.94 m3/d policy with f* = 689 587 --- but
-its in-run held-out reliability was 0.906, no better than the m=64 twin, and it
-could not be certified because Colab returned 503 on both accelerator classes for
-the whole afternoon.  The three rows are laid out in the last section of
-DOCS/certification.txt.  The short version: the 64 -> 256 jump is a threshold,
-not a smooth curve, and the middle of it is unmeasured.
+The 128 arm lands at 86-88 m3/d, between m=64's 76.17 and m=256's 107.11 --- and
+that placement turned out not to predict reliability at all, which is this
+document's most useful correction to itself.
 
+A third attempt (one start, the zero start, 200 evals, 70 min) DID complete and
+produced a two-well 85.94 m3/d policy (f* = 689 587), and it was certified on
+fresh seeds 612352-614399 (n = 2048, T4): reliability 0.8911 [0.8769, 0.9039],
+mean J 680 565.  That is REJECTED, and slightly below the m = 64 twin's 0.8975.
+The sample-size curve is therefore NOT monotone:
+
+    M_train   64       76.17 m3/d   0.8975 [0.8836, 0.9099]   train CVaR +0.070
+    M_train  128       85.94 m3/d   0.8911 [0.8769, 0.9039]   train CVaR +0.095
+    M_train  256      107.11 m3/d   0.9844 [0.9780, 0.9889]   train CVaR +0.0258
+
+The discriminating variable is not M but the train CVaR at the stopping point:
+the two runs that finished ON the hinge (0.070, 0.095) both failed out of sample
+by 1.4-1.6 mg/L, and the one that finished with margin (0.0258) certified.  The
+tail count alpha*M = 3.2 / 6.4 / 12.8 is the reading that fits -- three or six
+tail draws give a CVaR estimate whose gradient is essentially noise -- but that
+is a hypothesis on three points, not a measured law.  See the last section of
+DOCS/certification.txt.
 If the thesis needs the three-point curve, certify `c2001_m128_t4` (spec entry
 already committed, seeds 612352-614399 reserved) on whatever runtime is next
 available; the policy is baked in and the job needs no new run.

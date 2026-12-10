@@ -38,6 +38,9 @@ RUNGS = [
 ANCHOR = ("paperGPU_2001_t4", 76.171875)
 # the m_train = 256 re-run, added 2026-12-07: the arm that certifies
 ANCHOR_M256 = ("c2001_m256_t4", 107.112952)
+# the m_train = 128 middle rung, certified 2026-12-10: 85.94 m3/d on two wells,
+# below the m=64 policy's reliability, which is why the curve is not monotone
+ANCHOR_M128 = ("c2001_m128_t4", 85.9375)
 
 
 # the exact z used by certify_policy.py / certify_gpu.py, so every interval in
@@ -145,6 +148,10 @@ def main() -> int:
         sorted(CERT.glob("certify_2001_m256*"))))
     if m256:
         rows.append((ANCHOR_M256[1], m256, "optimizer m256, 4 wells"))
+    m128 = _job("certify_2001_m128", ANCHOR_M128[0], _load_dirs(
+        sorted(CERT.glob("certify_2001_m128*"))))
+    if m128:
+        rows.append((ANCHOR_M128[1], m128, "optimizer m128, 2 wells"))
     for name, total in RUNGS:
         r = _job("certify_2001_ladder", name, ladder)
         if r:
@@ -165,7 +172,7 @@ def main() -> int:
     for total, r, kind in rows:
         lo, hi = r["wilson95"]
         verdict = "EXCLUDES" if r["excludes"] else ("REJECTED" if r["rejected"] else "straddles")
-        lines.append(f"{total:>9.2f}{kind:<26}{r['n']:>6}{r['rel']:>9.4f}   "
+        lines.append(f"{total:>9.2f} {kind:<25}{r['n']:>6}{r['rel']:>9.4f}   "
                      f"[{lo:.4f}, {hi:.4f}]  "
                      f"{verdict:>12}{r['mean_J']:>11.0f}")
 

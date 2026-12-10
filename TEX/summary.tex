@@ -240,17 +240,23 @@ was not more capacity but more scenarios. The direction of the correction is the
 part worth remembering. More samples did not find a cheaper compliant policy,
 they found a thirstier one --- the small-sample optimum was \emph{under-sized},
 not over-spent --- at $107$\,\mth\ still scoring $0.9844$ where uniform $200$
-\,\mth\ scores $0.9463$. Two limits are stated plainly. The sample-size curve has two
-\emph{certified} points: the $M_{\text{train}}=128$ arm completed on a third
-attempt with a two-well $85.94$\,\mth\ policy, but its in-run held-out
-reliability was $0.906$ --- no better than the $M=64$ twin --- and it could not be
-certified, because both accelerator classes were unavailable for the whole of the
-next afternoon. The middle of the curve therefore stays an observation, and the
-fact that $128$ scenarios still over-fill the constraint
-($\mathrm{CVaR}_G=+0.095$ against $+1.555$ held out) suggests the fix is a
-threshold rather than a gradual improvement. And the certificate is T4 float32
-because the A100 never provisioned, a card difference that has never exceeded
-$2\times10^{-5}$ in per-scenario cost on this problem.
+\,\mth\ scores $0.9463$. The sample-size curve is now three certified points, and it is
+\emph{not} monotone: $M_{\text{train}}=64$ gives $0.8975$, $128$ gives $0.8911$
+(rejected, and \emph{below} the smaller archive) and $256$ gives $0.9844$. More
+samples are not a dose-response here. The variable that separates the one success
+from both failures is where the search stopped relative to its own constraint: the
+two policies that failed out of sample ended with the sample $\mathrm{CVaR}_G$ on
+the hinge ($+0.070$ and $+0.095$\,mg/L against held-out $+1.41$ and $+1.555$),
+while the one that certified ended at $+0.0258$ against $+0.113$. With
+$\alpha=0.05$ the CVaR averages the worst $0.05M$ scenarios --- three, six and
+thirteen of them --- and three tail draws give a constraint whose gradient is
+noise, so the search descends into a region that is feasible for its sample and
+feasible for the population only by luck. The diagnostic to carry away is
+therefore the train CVaR at the stopping point, not the archive size.
+
+The certificate itself is T4 float32 because the A100 never provisioned, a card
+difference that has never exceeded $2\times10^{-5}$ in per-scenario cost on this
+problem.
 
 \section*{What is excluded, and why}
 

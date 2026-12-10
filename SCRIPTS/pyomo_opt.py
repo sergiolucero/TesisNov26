@@ -29,10 +29,14 @@ A mixed-integer variant (``--mip``) adds opening decisions
 ``q_i <= q_max y_i, y_i in {0,1}`` so the number of wells is chosen by the
 optimiser rather than by the step lattice.
 
-Usage::
+Usage (heavy: runs on a Colab runtime; `local_guard` refuses them here)::
 
     python SCRIPTS/pyomo_opt.py --grid quick --m-train 40 --iters 3
     python SCRIPTS/pyomo_opt.py --grid quick --mip --compass-evals 120
+
+Locally only a reduced problem fits (see AGENTS.md, rule 0)::
+
+    python SCRIPTS/pyomo_opt.py --grid quick --m-train 12 --m-test 64
 """
 
 from __future__ import annotations

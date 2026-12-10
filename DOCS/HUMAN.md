@@ -19,26 +19,32 @@ to "make it scale / productionize."
 
 These are the things that already cost real time. Don't re-learn them.
 
-1. **Use `/root/base/bin/python3` for everything.** The default `python3` has
+1. **Never run a heavy simulation on this laptop.** Colab is where the compute
+   is paid for; this box has ~8 GB of RAM with 1-2 GB free. `local_guard.py`
+   enforces it and exits with status **3** (`smoke`/`quick` and scoring <= 256
+   scenarios stay allowed). `AGENTS.md` rule 0 has the table and the launch
+   commands.
+2. **Use `/root/base/bin/python3` for everything.** The default `python3` has
    **no torch**. `python3 -c "import torch"` fails; `/root/base/bin/python3`
    has `torch 2.15.0+cpu`, `numpy 2.5.4`, `scipy`, `matplotlib`.
-2. **This box has ~961 MB RAM and NO swap.** The OOM killer has killed
+3. **This box has ~961 MB RAM and NO swap.** The OOM killer has killed
    `python3` here before (see `dmesg`). That's why `inspect_residual.py`
    evaluates the PDE residual in *chunks*. Do not "simplify" the chunking away
    when moving to a big machine — keep it, it costs nothing.
-3. **Exit code 143 = killed by SIGTERM, not a crash.** Training runs are capped
+4. **Exit code 143 = killed by SIGTERM, not a crash.** Training runs are capped
    by `timeout 600`. 143 means the 10-minute wall hit (or someone ran `kill`).
-   It does **not** mean the math failed.
-4. **"No output" = stdout buffering, not silence.** Python block-buffers stdout
+   It does **not** mean the math failed. Exit code **3** is different: it is
+   `local_guard` refusing a heavy job on a non-Colab machine.
+5. **"No output" = stdout buffering, not silence.** Python block-buffers stdout
    when it's not a terminal, so a SIGTERM kill discards un-flushed prints.
    **Always run with `python -u`** (or `PYTHONUNBUFFERED=1`) for anything that
    might get killed or backgrounded.
-5. **The corner singularity is a metric artifact.** The step-inlet problem is
+6. **The corner singularity is a metric artifact.** The step-inlet problem is
    discontinuous at (0,0): IC says u=0, inlet BC says u=1. The reference
    returns 1 there; any continuous ansatz returns 0. So a bright |error| spot
    at the corner is expected. **Always report the corner-excluded interior
    error alongside the full-grid error.** Don't chase the full-grid number.
-6. **CLI flags beat `--config` values** in `solve_1d_pinn.py`. And every run
+7. **CLI flags beat `--config` values** in `solve_1d_pinn.py`. And every run
    writes `run_config.json` into `--outdir` — that file is your reproducible
    record; read it, don't guess.
 

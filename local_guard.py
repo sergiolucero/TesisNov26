@@ -61,8 +61,12 @@ LOCAL_MAX_M_TRAIN = 16
 LOCAL_MAX_SCENARIOS = 256
 LOCAL_MAX_STARTS = 1
 
-# If less than this is free, even a smoke run is a bad idea.
-MIN_FREE_GB = 1.0
+# If less than this is free, a `quick`-sized job is a bad idea.  This box idles
+# at 0.9-1.5 GB free out of 8 GB, so the floor is deliberately low: it catches a
+# machine that is already swapping, not one that is merely busy.  Jobs smaller
+# than FLOOR_MIN_CELLS are never refused for RAM -- they need none.
+MIN_FREE_GB = 0.5
+FLOOR_MIN_CELLS = 1_000
 
 EXIT_BLOCKED = 3
 
@@ -176,9 +180,11 @@ def guard(job: str, *, n_cells=None, m_train=None, n_scen=None,
     why = heavy_reason(n_cells=n_cells, m_train=m_train, n_scen=n_scen,
                        n_starts=n_starts)
     mem = _mem()
-    if why is None and mem["free_gb"] is not None and mem["free_gb"] < MIN_FREE_GB:
+    floor_applies = n_cells is None or n_cells >= FLOOR_MIN_CELLS
+    if (why is None and floor_applies and mem["free_gb"] is not None
+            and mem["free_gb"] < MIN_FREE_GB):
         why = (f"only {mem['free_gb']:.2f} GB of RAM free (< {MIN_FREE_GB} GB); "
-               f"close something, or run it on a runtime")
+               f"close something first")
 
     if why is None:
         return

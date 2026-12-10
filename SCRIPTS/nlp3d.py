@@ -19,10 +19,14 @@ programming" and which is the gradient solver the 2D stack already uses
 so the script reports simulator counts, wall clock, the penalized objective, and
 the held-out reliability of both answers.
 
-Usage::
+Usage (heavy: runs on a Colab runtime; `local_guard` refuses them here)::
 
     python SCRIPTS/nlp3d.py --grid quick --m-train 40 --m-test 128
     python SCRIPTS/nlp3d.py --grid paper --m-train 40 --starts 3
+
+Locally only a reduced problem fits (see AGENTS.md, rule 0)::
+
+    python SCRIPTS/nlp3d.py --grid quick --m-train 12 --m-test 64 --starts 1
 """
 
 from __future__ import annotations

@@ -103,14 +103,21 @@ class GuardTest(unittest.TestCase):
     def test_smoke_job_passes_silently(self):
         _guard(n_cells=216, m_train=6, n_starts=1)  # no exception
 
-    def test_nothing_runs_when_less_than_a_gigabyte_is_free(self):
+    def test_a_swapping_machine_refuses_even_a_quick_job(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
                 mock.patch.object(local_guard, "on_colab", return_value=False), \
                 mock.patch.object(local_guard, "_mem",
-                                  return_value={"total_gb": 8.0, "free_gb": 0.30}):
+                                  return_value={"total_gb": 8.0, "free_gb": 0.20}):
             with self.assertRaises(SystemExit) as cm:
-                local_guard.guard("test-job", n_cells=216)
+                local_guard.guard("test-job", n_cells=1_000)
         self.assertEqual(cm.exception.code, local_guard.EXIT_BLOCKED)
+
+    def test_a_tiny_job_is_never_refused_for_ram(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(local_guard, "on_colab", return_value=False), \
+                mock.patch.object(local_guard, "_mem",
+                                  return_value={"total_gb": 8.0, "free_gb": 0.05}):
+            local_guard.guard("test-job", n_cells=216)  # smoke size: allowed
 
     def test_a_runtime_stands_aside(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
@@ -186,6 +193,13 @@ class CliTest(unittest.TestCase):
         self.assertIn("BLOCKED", res.stdout)
 
     def test_cli_reports_the_local_cap_it_uses(self):
+        try:
+            import psutil  # type: ignore
+
+            if psutil.virtual_memory().available / 2**30 < 0.7:
+                self.skipTest("machine is nearly out of RAM; the floor would fire")
+        except ImportError:
+            pass
         res = self._run("--cells", "500", "--m-train", "4")
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("allowed locally", res.stdout)

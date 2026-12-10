@@ -42,6 +42,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+import local_guard  # noqa: E402  (rule 0: heavy jobs never run locally)
+
 _spec = importlib.util.spec_from_file_location(
     "certify_policy", ROOT / "SCRIPTS" / "certify_policy.py")
 cp = importlib.util.module_from_spec(_spec)
@@ -171,6 +173,10 @@ def main() -> int:
 
     only = {x.strip() for x in args.only.split(",") if x.strip()}
     jobs = [j for j in JOBS if not only or j[0] in only]
+    if not (args.remerge or args.dry_run):
+        # rule 0: this re-scores thousands of scenarios on the paper+ grids.
+        local_guard.guard("certify_all",
+                          n_scen=max((j[2] for j in jobs), default=0))
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "shards").mkdir(parents=True, exist_ok=True)
     t_all = time.time()

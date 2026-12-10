@@ -50,6 +50,8 @@ sys.path.insert(0, str(ROOT))
 
 import full3D_colab_run as f3  # noqa: E402
 
+import local_guard  # noqa: E402  (rule 0: heavy jobs never run locally)
+
 try:
     import pyomo.environ as pyo
     from pyomo.contrib.appsi.solvers import Highs
@@ -120,6 +122,11 @@ def build(preset: str, m_train: int, m_test: int, dtype: str, device: str,
     once, which is ~130 MB of Krylov workspace for nothing.
     """
     cfg = f3.build_config(preset, {})
+    local_guard.guard(
+        f"pyomo_opt/nlp3d build --grid {preset}",
+        n_cells=int(cfg["nx"]) * int(cfg["ny"]) * int(cfg["nz"]),
+        m_train=m_train, n_scen=m_test,
+    )
     if n_wells is not None:
         cfg["n_wells"] = n_wells
     cfg = {**cfg, "m_train": m_train, "m_test": m_test,

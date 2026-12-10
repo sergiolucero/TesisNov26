@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -2571,6 +2572,58 @@ def run_shard(job: str, seed0: int, n: int, dtype: str, chunk: int,
     return res
 
 
+def _job_cells(jobs_arg: str | None) -> int | None:
+    """Largest grid in the requested job set (None if it cannot be resolved)."""
+    try:
+        names = [j.strip() for j in (jobs_arg or "").split(",") if j.strip()]
+        if not names:
+            return None
+        return max(SPEC[n]["nx"] * SPEC[n]["ny"] * SPEC[n]["nz"]
+                   for n in names if n in SPEC)
+    except Exception:
+        return None
+
+
+def _refuse_heavy_local(job: str, *, n_scen=None, n_cells=None) -> None:
+    """Inline copy of ``local_guard.guard``: ``colab run`` ships one file.
+
+    Rule 0 of AGENTS.md -- heavy simulations never run on the laptop.  This
+    copy exists because this script is shipped to a runtime as a single file
+    and cannot import the repo module; it stands aside on Colab via the same
+    environment markers.
+    """
+    if any(os.environ.get(k) for k in
+           ("COLAB_GPU", "COLAB_RELEASE_TAG", "COLAB_BACKEND_URL",
+            "COLAB_KERNEL_MANAGER")):
+        return
+    if os.environ.get("TESIS_ALLOW_LOCAL_HEAVY", "").strip().lower() not in \
+            {"", "0", "false", "no"}:
+        return
+    why = None
+    if n_cells is not None and n_cells > 8_192:
+        why = f"{n_cells:,} cells > 8,192"
+    elif n_scen is not None and n_scen > 256:
+        why = f"{n_scen:,} scenarios > 256"
+    try:
+        import psutil  # type: ignore
+        free = psutil.virtual_memory().available / 2**30
+        total = psutil.virtual_memory().total / 2**30
+        mem_txt = f"{total:.1f} GB total, {free:.2f} GB free"
+        if why is None and free < 1.0:
+            why = f"only {free:.2f} GB of RAM free"
+    except Exception:
+        mem_txt = "RAM unknown"
+    if why is None:
+        return
+    print(f"\n[guard] BLOCKED: {job} -- {why}\n"
+          "[guard] machine: " + mem_txt + "\n"
+          "[guard] Heavy simulations never run locally (AGENTS.md, rule 0).\n"
+          "[guard] Use a runtime: python SCRIPTS/run_detached_colab.py --gpu t4 ...\n"
+          "[guard] Override for one watched, measured launch: "
+          "TESIS_ALLOW_LOCAL_HEAVY=1\n", file=sys.stderr, flush=True)
+    raise SystemExit(3)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--card", default="t4", choices=["t4", "a100", "local"])
@@ -2588,6 +2641,8 @@ def main() -> int:
     args = ap.parse_args()
 
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
+    _refuse_heavy_local("certify_gpu --card " + args.card,
+                       n_scen=args.scenarios, n_cells=_job_cells(args.jobs))
     default_jobs = {
         "t4": "paperGPU_2well,paper_4well,paper_1well_m256,paper_1well_m64,"
               "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,compass_six_M128,"

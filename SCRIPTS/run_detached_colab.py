@@ -144,7 +144,9 @@ def main() -> int:
                       ("--n-kl-cap", "--n-kl-cap"),
                       ("--cvar-margin", "--cvar-margin"),
                       ("--batch-chunk", "--batch-chunk"),
-                      ("--flow-chunk", "--flow-chunk")):
+                      ("--flow-chunk", "--flow-chunk"),
+                      ("--seed", "--seed"), ("--seed-train", "--seed-train"),
+                      ("--seed-test", "--seed-test")):
         ap.add_argument(name, dest=dst.replace("-", "").replace("--", ""),
                         default=None)
     args, unknown = ap.parse_known_args()
@@ -175,6 +177,11 @@ def main() -> int:
         script_args += ["--batch-chunk", str(args.batchchunk)]
     if args.flowchunk:
         script_args += ["--flow-chunk", str(args.flowchunk)]
+    for flag, dest in (("--seed", "seed"), ("--seed-train", "seedtrain"),
+                       ("--seed-test", "seedtest")):
+        val = getattr(args, dest, None)
+        if val:
+            script_args += [flag, str(val)]
     if args.script_args:
         script_args += args.script_args.split()
     script_args += ["--out", outdir]

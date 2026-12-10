@@ -137,6 +137,11 @@ except Exception:  # pragma: no cover - torch is optional
     torch = None
     _HAS_TORCH = False
 
+try:  # rule 0: heavy simulations never run on this laptop (see AGENTS.md)
+    import local_guard as _local_guard
+except ImportError:  # single-file shipment to a runtime: nothing to guard
+    _local_guard = None
+
 # ---------------------------------------------------------------------------
 # Small helpers
 # ---------------------------------------------------------------------------
@@ -2664,7 +2669,20 @@ def no_pump_field(grid, aquifer_base, scenario, fwd, dummy_well):
     return res.C_final
 
 
+def _refuse_heavy_local(job: str, cfg: dict) -> None:
+    """Hard-stop a heavy job on a non-Colab machine (see ``local_guard``)."""
+    if _local_guard is None:
+        return
+    _local_guard.guard(
+        job,
+        n_cells=int(cfg["nx"]) * int(cfg["ny"]) * int(cfg["nz"]),
+        m_train=cfg.get("m_train"),
+        n_starts=cfg.get("n_starts"),
+    )
+
+
 def run(cfg: dict, outdir: Path, budget_s: float, plots: bool, zip_results: bool) -> dict:
+    _refuse_heavy_local("full3D_colab_run.run", cfg)
     t0 = time.time()
     outdir.mkdir(parents=True, exist_ok=True)
     (outdir / "figures").mkdir(exist_ok=True)
@@ -3472,6 +3490,12 @@ def main() -> None:
                          "0 = the standard source-in-horizon problem")
     ap.add_argument("--seed", type=int, default=None,
                     help="override the preset's optimizer/well-layout seed")
+    ap.add_argument("--seed-train", type=int, default=None,
+                    help="base seed of the training scenarios; default 1000. "
+                         "Change it to draw an INDEPENDENT archive of the same "
+                         "size (a sampling replica), which --seed does not do")
+    ap.add_argument("--seed-test", type=int, default=None,
+                    help="base seed of the test scenarios; default 500000")
     ap.add_argument("--batch-chunk", type=int, default=None,
                     help="candidates per batched pattern-search sweep; the sweep "
                          "holds batch_chunk*n_candidates scenarios on the "
@@ -3523,6 +3547,10 @@ def main() -> None:
         overrides["history_years"] = args.history_years
     if args.seed is not None:
         overrides["seed"] = args.seed
+    if args.seed_train is not None:
+        overrides["seed_train"] = args.seed_train
+    if args.seed_test is not None:
+        overrides["seed_test"] = args.seed_test
     if args.batch_chunk is not None:
         overrides["batch_chunk"] = args.batch_chunk
     if args.flow_chunk is not None:
@@ -3543,6 +3571,7 @@ def main() -> None:
         overrides["slices_only"] = True
         overrides["slices_q"] = q_vec
     cfg = build_config(args.preset, overrides)
+    _refuse_heavy_local("full3D_colab_run --preset " + args.preset, cfg)
 
     n_cells = cfg["nx"] * cfg["ny"] * cfg["nz"]
     if args.backend == "numpy" and n_cells > 200_000:

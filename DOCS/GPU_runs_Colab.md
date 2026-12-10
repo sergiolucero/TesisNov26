@@ -41,6 +41,39 @@ Krylov tolerances are `1e-11` in `float64` and `1e-5` in `float32`
 `full3D_colab_run.py` is single-file and self-contained (numpy/scipy/matplotlib
 are preinstalled on Colab, as is a CUDA torch), so it can be sent as one file.
 
+### Is the fleet actually available?
+
+Two failures look identical to a retry loop and need opposite responses:
+`Service Unavailable` (the pool is empty *now*, wait and retry) and
+`may not have quota or entitlement` (the account will not be given that card,
+waiting is pointless).  The probe does one attempt per accelerator class,
+classifies the answer, and stops whatever it creates:
+
+```bash
+python SCRIPTS/colab_gpu_probe.py                      # T4, L4, A100
+python SCRIPTS/colab_gpu_probe.py --gpus T4 --json out3d_colab/probe.json
+python SCRIPTS/colab_gpu_probe.py --sessions           # just list live sessions
+```
+
+Verdicts: `available`, `capacity-503`, `no-entitlement`, `stale-session`
+(`Allocation refused`), `auth`, `timeout`, `launcher`.  Exit code 0 if any card
+answered, 2 if none, 3 on an auth failure (the sweep stops there).  18 tests in
+`tests/test_colab_probe.py` pin every real message observed so far.
+
+Two rules it encodes, both learned by breaking them:
+
+* a probe **must** stop its session — a live `--keep` session occupies the only
+  free GPU slot and every later launch fails `Allocation refused`;
+* `colab stop` needs the **same `--config`** that created the session, otherwise
+  it answers `Session not found` while the runtime keeps running.  The probe
+  passes the config and falls back to a config-scoped `stop` if the named one
+  misses.
+
+Measured on 2026-12-10: T4 available in 13 s, L4 in 134 s, A100 timing out past
+200 s and later answering "may not have quota or entitlement" — i.e. the T4 pool
+was back while the A100 entitlement was not, which no single failed launch could
+have told us.
+
 ```bash
 # one-time setup
 pip install google-colab-cli

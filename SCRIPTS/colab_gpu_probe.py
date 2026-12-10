@@ -63,7 +63,7 @@ SIGNATURES: list[tuple[str, str, str]] = [
 # ``colab new`` prints "Creating session '745dad'..." and then "Session READY."
 # The six-hex name is what ``stop -s`` wants, and it is NOT the long server-side
 # name shown by ``colab sessions`` (gpu-t4-s-usc1a0-...), so both are captured.
-SESSION_RE = re.compile(r"creating session '([^']+)'")
+SESSION_RE = re.compile(r"creating session '([A-Za-z0-9][A-Za-z0-9_-]{2,})'")
 REMOTE_RE = re.compile(r"\b(run-[0-9a-z]{4,}|gpu-[a-z0-9]+-s-[a-z0-9]+-[a-z0-9]+)\b")
 
 

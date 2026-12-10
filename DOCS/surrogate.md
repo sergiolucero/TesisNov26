@@ -52,16 +52,22 @@ fell from 0.134 to 0.0447 and was still creeping down, so the network was not
 converged; more epochs would improve these numbers without changing the
 diagnosis.
 
-**The two passing rows do not count.** On this test set every sample is compliant
-under both the surrogate and the FV (`p_sur = p_true = 1.0`), so the
-compliance-probability error is zero by construction and `τ = 0` everywhere.
-The default 2D benchmark's single compliance point at `x = 185 m` is not reached
-by the plume within the 3650-day horizon for most rate vectors, so the test set
-contains almost no constraint activity. A surrogate study that wants to test
-those two rows has to draw scenarios near the constraint -- or use the 2001
-lattice, which is what `COMPLIANCE_2001` exists for. This is the same lesson as
-`DOCS/2001_capacity.md`, one level up: **a metric evaluated where nothing happens
-is not evidence.**
+**The two passing rows are weak evidence, not evidence of quality.** The
+compliance-probability error is exactly zero because the surrogate and the FV
+agree on every sample: both score `p = 0.9630`, i.e. the same six of 162 test
+samples violate and the same 156 do not. That is a genuine agreement -- and it is
+measured to a resolution of `1/162 = 0.6%`, so the `≤ 1%` gate can only fail by a
+whole sample. With six positive cases, a surrogate that missed one violation
+would still read `0.6%`. The cleanup-time error of `0.12%` is relative to
+cleanup times of thousands of days, which is a fraction of the 182.5-day
+recording interval, so it too is a coarse check rather than a sharp one.
+
+The lesson is the resolution, not the vacuity: two of gate O3's four metrics are
+estimated from a handful of constraint-active samples on this grid, and a
+surrogate that agrees with the FV there has been tested on six draws of the tail
+it is supposed to protect. Widening the test set near the constraint -- or moving
+to the 2001 lattice, which is what `COMPLIANCE_2001` exists for -- is what would
+make those two rows an actual measurement.
 
 ## Why the field error is 4.1 and not 0.4
 

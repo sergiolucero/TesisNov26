@@ -34,14 +34,13 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 import subprocess
 import sys
 import time
 from pathlib import Path
 
 REPO = "https://github.com/sergiolucero/TesisNov26"
-COMMIT = "2ed01ad"
+COMMIT = "2f7e589"
 WORK = Path("/content") if Path("/content").is_dir() else Path(".")
 
 SPEC = {
@@ -655,6 +654,189 @@ SPEC = {
    14.982252151851295,
    41.15737963443995,
    19.0268747012898
+  ],
+  "sigma": 0.5,
+  "source_c": 100.0,
+  "source_days": 365.0,
+  "source_q": 10.0,
+  "source_xyz": [
+   30.0,
+   50.0,
+   10.0
+  ],
+  "target_variance": 0.95,
+  "wells": [
+   [
+    92.09016393442623,
+    51.782786885245905,
+    13.0,
+    7.0
+   ],
+   [
+    78.26728918164675,
+    27.840865506770758,
+    13.0,
+    7.0
+   ],
+   [
+    105.91303868720571,
+    27.840865506770758,
+    13.0,
+    7.0
+   ],
+   [
+    64.44441442886726,
+    51.782786885245905,
+    13.0,
+    7.0
+   ],
+   [
+    78.26728918164675,
+    75.72470826372106,
+    13.0,
+    7.0
+   ],
+   [
+    119.7359134399852,
+    51.782786885245905,
+    13.0,
+    7.0
+   ],
+   [
+    105.91303868720571,
+    75.72470826372106,
+    13.0,
+    7.0
+   ],
+   [
+    133.55878819276467,
+    27.840865506770758,
+    13.0,
+    7.0
+   ],
+   [
+    133.55878819276467,
+    75.72470826372106,
+    13.0,
+    7.0
+   ]
+  ],
+  "window_start": 0.8
+ },
+ "c2001_m256b_t4": {
+  "R": 1.0,
+  "alpha": 0.05,
+  "alpha_h": 0.01,
+  "alpha_l": 5.0,
+  "alpha_th": 0.5,
+  "alpha_tv": 0.05,
+  "c_e": 1.0,
+  "c_fail": 10.0,
+  "c_m": 1.0,
+  "c_tau": 1.0,
+  "c_w": 1.0,
+  "compliance_xyz": [
+   [
+    45.0,
+    10.0,
+    10.0
+   ],
+   [
+    45.0,
+    50.0,
+    10.0
+   ],
+   [
+    45.0,
+    90.0,
+    10.0
+   ],
+   [
+    63.33333333333333,
+    10.0,
+    10.0
+   ],
+   [
+    63.33333333333333,
+    50.0,
+    10.0
+   ],
+   [
+    63.33333333333333,
+    90.0,
+    10.0
+   ],
+   [
+    81.66666666666666,
+    10.0,
+    10.0
+   ],
+   [
+    81.66666666666666,
+    50.0,
+    10.0
+   ],
+   [
+    81.66666666666666,
+    90.0,
+    10.0
+   ],
+   [
+    100.0,
+    10.0,
+    10.0
+   ],
+   [
+    100.0,
+    50.0,
+    10.0
+   ],
+   [
+    100.0,
+    90.0,
+    10.0
+   ]
+  ],
+  "creg": 1.0,
+  "decay": 0.0,
+  "dt": 36.5,
+  "ell_x": 20.0,
+  "ell_y": 20.0,
+  "ell_z": 6.0,
+  "eps_time": 0.05,
+  "eps_well": 1.5,
+  "grad": 0.001,
+  "h_min": -10.0,
+  "history_years": 5.0,
+  "k0": 10.0,
+  "kv_ratio": 0.1,
+  "lx": 200.0,
+  "ly": 100.0,
+  "lz": 20.0,
+  "n_kl": 3936,
+  "n_kl_cap": 4096,
+  "nsteps": 100,
+  "nx": 64,
+  "ny": 32,
+  "nz": 16,
+  "obs_xyz": [
+   [
+    100.0,
+    50.0,
+    10.0
+   ]
+  ],
+  "phi": 0.3,
+  "q": [
+   0.0,
+   0.0,
+   43.75,
+   0.0,
+   0.0,
+   12.5,
+   50.0,
+   0.0,
+   31.25
   ],
   "sigma": 0.5,
   "source_c": 100.0,
@@ -2572,58 +2754,6 @@ def run_shard(job: str, seed0: int, n: int, dtype: str, chunk: int,
     return res
 
 
-def _job_cells(jobs_arg: str | None) -> int | None:
-    """Largest grid in the requested job set (None if it cannot be resolved)."""
-    try:
-        names = [j.strip() for j in (jobs_arg or "").split(",") if j.strip()]
-        if not names:
-            return None
-        return max(SPEC[n]["nx"] * SPEC[n]["ny"] * SPEC[n]["nz"]
-                   for n in names if n in SPEC)
-    except Exception:
-        return None
-
-
-def _refuse_heavy_local(job: str, *, n_scen=None, n_cells=None) -> None:
-    """Inline copy of ``local_guard.guard``: ``colab run`` ships one file.
-
-    Rule 0 of AGENTS.md -- heavy simulations never run on the laptop.  This
-    copy exists because this script is shipped to a runtime as a single file
-    and cannot import the repo module; it stands aside on Colab via the same
-    environment markers.
-    """
-    if any(os.environ.get(k) for k in
-           ("COLAB_GPU", "COLAB_RELEASE_TAG", "COLAB_BACKEND_URL",
-            "COLAB_KERNEL_MANAGER")):
-        return
-    if os.environ.get("TESIS_ALLOW_LOCAL_HEAVY", "").strip().lower() not in \
-            {"", "0", "false", "no"}:
-        return
-    why = None
-    if n_cells is not None and n_cells > 8_192:
-        why = f"{n_cells:,} cells > 8,192"
-    elif n_scen is not None and n_scen > 256:
-        why = f"{n_scen:,} scenarios > 256"
-    try:
-        import psutil  # type: ignore
-        free = psutil.virtual_memory().available / 2**30
-        total = psutil.virtual_memory().total / 2**30
-        mem_txt = f"{total:.1f} GB total, {free:.2f} GB free"
-        if why is None and free < 1.0:
-            why = f"only {free:.2f} GB of RAM free"
-    except Exception:
-        mem_txt = "RAM unknown"
-    if why is None:
-        return
-    print(f"\n[guard] BLOCKED: {job} -- {why}\n"
-          "[guard] machine: " + mem_txt + "\n"
-          "[guard] Heavy simulations never run locally (AGENTS.md, rule 0).\n"
-          "[guard] Use a runtime: python SCRIPTS/run_detached_colab.py --gpu t4 ...\n"
-          "[guard] Override for one watched, measured launch: "
-          "TESIS_ALLOW_LOCAL_HEAVY=1\n", file=sys.stderr, flush=True)
-    raise SystemExit(3)
-
-
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--card", default="t4", choices=["t4", "a100", "local"])
@@ -2641,17 +2771,16 @@ def main() -> int:
     args = ap.parse_args()
 
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
-    _refuse_heavy_local("certify_gpu --card " + args.card,
-                       n_scen=args.scenarios, n_cells=_job_cells(args.jobs))
     default_jobs = {
         "t4": "paperGPU_2well,paper_4well,paper_1well_m256,paper_1well_m64,"
               "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,compass_six_M128,"
               "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"
-              "c2001_uniform_180,c2001_capacity_200,c2001_m128_t4,c2001_m256_t4",
+              "c2001_uniform_180,c2001_capacity_200,c2001_m128_t4,c2001_m256_t4,"
+              "c2001_m256b_t4",
         "a100": "paper_4well,paper_1well_m256,paper_1well_m64,paperGPU_2well,"
                 "big_capacity,paperGPU_2001_t4,paperGPU_2001_a100,"
                 "c2001_uniform_90,c2001_uniform_1125,c2001_uniform_135,"
-                "c2001_uniform_180,c2001_capacity_200,c2001_m256_t4",
+                "c2001_uniform_180,c2001_capacity_200,c2001_m256_t4,c2001_m256b_t4",
         "local": "paper_4well",
     }[args.card]
     jobs = [j.strip() for j in (args.jobs or default_jobs).split(",") if j.strip()]

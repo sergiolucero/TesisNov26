@@ -974,7 +974,9 @@ point instead of \texttt{infeasible}. Pyomo solves this with HiGHS in
 milliseconds; the solve is then repeated, re-linearising at the accepted point
 inside a trust region, until the trust region collapses. On the quick grid this
 costs 24 simulator evaluations and lands within $3.4\%$ of a 200-evaluation
-compass run at identical held-out reliability ($0.9844$).
+compass run at identical held-out reliability ($126$ of $128$ scenarios; not to
+be confused with the $0.9844$ certificate in Section~\ref{sec:3d-2001}, which is
+a different grid, a different experiment and $2016$ of $2048$).
 
 On the paper grid it fails, and the way it fails is informative. Its first
 trust-region step---eight wells at $5$\,m$^3$/d, a $5$\,m$^3$/d move---

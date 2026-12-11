@@ -1,6 +1,7 @@
 # Stage O-5: the FNO surrogate, and what it is worth on this grid
 
-**Status:** implemented, tested, measured. **Gate O3 is not met**, and the two
+**Status:** implemented, tested, measured, and now reported in the thesis
+(`TEX/optimization.tex`, "What the measurement says"). **Gate O3 is not met**, and the two
 reasons are structural rather than a shortage of epochs. This document records the
 numbers and the diagnosis so the gate is not quietly forgotten.
 
@@ -38,7 +39,7 @@ Train: 20 scenarios × 31 rate vectors = 620 forward solves (118 s of FV).
 Test: 6 **different** scenarios × 27 **different** rate vectors = 162 samples, so
 both generalisation axes are exercised at once, which is what the gate asks for.
 
-| gate O3 quantity | requirement | measured | pass |
+| quantity (gate) | requirement | measured | pass |
 |---|---|---|---|
 | field relative L² (final field) | ≤ 0.05 | **4.10** | no |
 | mean cost error | ≤ 0.02 | **0.198** | no |

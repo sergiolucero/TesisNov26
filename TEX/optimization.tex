@@ -1529,6 +1529,95 @@ of $\mathbf{q}_\theta^\star$ to the training set, retrain, and repeat.  This
 loop is the practical answer to the surrogate-bias problem: the surrogate is
 not trusted until it has been tested on the decisions it recommends.
 
+\paragraph{What the measurement says.}\label{sec:surrogate-measured}
+The proposal above was built and gated before it was given a design problem.
+The operator predicts the concentration field at every fifth recording step plus
+the steady head field, and the cost model then reads $C_{\mathrm{well}}$,
+$C_{\mathrm{record}}$ and $C_{\mathrm{final}}$ off the predicted fields through
+the same extracted-mass functional the forward model uses. Training used 20
+scenarios $\times$ 31 rate vectors ($620$ forward solves, $118$\,s); the test set
+crossed both generalisation axes, 6 unseen scenarios $\times$ 27 unseen rate
+vectors $=162$ samples. Table~\ref{tab:o5gate} gives the outcome: gate O3 is not
+met, and neither is O6.
+
+\begin{table}[htbp]
+\centering
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+\tabhead{Quantity} & \tabhead{Threshold} & \tabhead{Measured} & \tabhead{Pass}\\
+\midrule
+field relative $L^2$, final field      & $\le 0.05$   & $4.10$   & no\\
+mean cost error                        & $\le 0.02$   & $0.198$  & no\\
+cleanup-time error                     & $\le 0.05$   & $0.0012$ & yes$^{\ast}$\\
+compliance-probability error           & $\le 0.01$   & $0.000$  & yes$^{\ast}$\\
+surrogate speedup (gate O6)            & $\ge 100\times$ & $15.7\times$ & no\\
+\bottomrule
+\end{tabular}
+\caption{Stage O-5 on the \texttt{quick} grid ($80\times40$, 100 steps; 162
+held-out samples). $^{\ast}$Both passing rows are coarse instruments rather
+than evidence of accuracy (Section~\ref{sec:surrogate-measured}).}
+\label{tab:o5gate}
+\end{table}
+
+Three things follow, and none of them is a shortage of epochs.
+
+\emph{The two passing rows are measured at the resolution of one sample.}  The
+compliance-probability error is zero because the surrogate and the finite-volume
+model flag the same 6 of 162 samples, so the metric moves in steps of
+$1/162=0.6\%$ and a missed violation would still read $0.6\%$.  The cleanup-time
+error of $0.12\%$ is relative to cleanup times of thousands of days, i.e. a
+fraction of the 182.5-day recording interval.  With six constraint-active
+draws, those two rows test a surrogate on six samples of the tail it is supposed
+to protect, and nothing else.
+
+\emph{The decision-relevant error is the cost error, not the field norm.}  A
+relative $L^2$ of $4.10$ over a mostly empty domain is a weak instrument (a
+background that is a few hundredths of a mg/L too high dominates the norm where
+the decision-relevant concentrations are right), while a $20\%$ mean cost error
+is not.  The cause is the conditioning of \eqref{eq:fno}: the rate vector enters
+as one linear channel per well, so the network must learn a nonlinear map -- the
+extraction operator depends on $\mathbf{q}$ and the transport is not separable --
+through an additive encoding it has seen 31 examples of.  A non-additive encoding,
+or conditioning the spectral weights on $\mathbf{q}$ as a hypernetwork, is the
+obvious repair and is not implemented.
+
+\emph{A surrogate error becomes a decision error through the penalty.}  Driven
+by the differentiable program \eqref{eq:surrogateprogram}, the surrogate returns
+every well open and $\sum_i q_i=Q_{\max}$ at objective $7.29\times10^{7}$, because
+it believes the constraint is violated everywhere.  Re-scored with the finite
+volume model that policy has mean cost $1.095\times10^{6}$ and reliability
+$1.0000$: perfectly reliable, and $70\%$ more expensive than the small-sample
+policy the certificate rejects ($6.45\times10^{5}$, reliability $0.8975$).  The
+squared hinge at $\rho_g=10^{6}$ converts a factor-4 field error into a
+pumping decision without bound; here it failed safely, which is a property of
+this grid and not of the method.
+
+\paragraph{Why the speedup gate is a statement about the forward model.}
+Best-of-three timings on an idle machine give $13.2$\,ms per sample against
+$206.6$\,ms for the NumPy forward solve, i.e. $15.7\times$ (the ratio scatters
+$9$--$17\times$ because a $13$\,ms call is not reliably timed on a shared
+machine).  The gate asks for $100\times$, i.e. under $1.5$\,ms -- a number no
+full-resolution $21$-channel field prediction reaches on this grid, and the
+denominator is why.  The 2D forward solve costs $0.15$\,s per scenario and a
+16-scenario compass evaluation $2.4$\,s, so nothing can be worth $100\times$
+against a model that is already fast.  The crossover is arithmetic: $100\times$
+against a $13$\,ms surrogate requires a forward model costing $1.32$\,s per
+sample.  The 3D solves in this record are of that order or larger --- $93$--$129$\,s
+per $64$-scenario archive even batched on a GPU
+(Table~\ref{tab:3d-level3-cost}) --- while a 2D scenario costs $0.15$\,s.  Gate
+O6 therefore sits near its boundary for reasons that have nothing to do with the
+operator's quality: it measures the denominator.  The surrogate's business case
+is set by the cost of the forward model, while its acceptance is set by the
+accuracy gates -- and it is O3, not O6, that stage O-5 fails, so moving to a
+grid where O6 passes changes nothing.
+
+Not measured, and stated as a gap rather than a result: gate O5 (robustness
+under distribution shift in correlation length, $\sigma_G$, source strength) was
+never run, and gate O3's two compliance-relevant rows would need a test set
+widened near the constraint -- the 2001 lattice is the natural place to do it --
+before they could be called a measurement.
+
 \subsection{Derivative-free and global methods}
 
 For small $N_w$ and a nonsmooth chance constraint, derivative-free methods are

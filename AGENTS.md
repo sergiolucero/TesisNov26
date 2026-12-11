@@ -88,6 +88,35 @@ buffering: use `python -u`.
 5. **Don't "simplify" chunking away.** `--batch-chunk`, `--flow-chunk` and the
    residual chunking in `inspect_residual.py` are what make the runs fit.
 
+## Two agents may be running at once — assume one already is
+
+This repo is worked on by more than one agent session, sometimes within the
+same hour. The failure mode is not a merge conflict; it is a commit that hides
+the other session's half-finished edit under your message.
+
+1. **Stage by path, never `git add -A` / `git add .`** while another session is
+   live. Name your files:
+
+   ```bash
+   git add local_guard.py tests/test_local_guard.py DOCS/HUMAN.md
+   git commit -m "..."
+   ```
+
+   `git add -A` is only safe when `git status` shows nothing but your own files.
+   Check that line before you stage.
+2. **Check for commits you did not make** before and after committing
+   (`git log --oneline -5`). If your files landed under someone else's message,
+   say so in a follow-up commit rather than rewriting history — the other
+   session may already reference those objects.
+3. **Never rebase, amend, reset or squash history** while another session is
+   live. No `git push --force`. A confused `git log` is cheaper than a lost run.
+4. **One file, one owner at a time.** If you must edit a file another session is
+   likely inside (`full3D_colab_run.py`, `DOCS/certification.txt`), re-read it
+   immediately before writing and keep the edit minimal.
+5. **Don't disturb a live job.** An in-flight run is named in the doc that
+   pre-registers it (`DOCS/2001_replica.md` and friends). Don't edit its preset,
+   its seed band, or the flags it was launched with while it is in flight.
+
 ## Where to catch up
 
 `DOCS/HUMAN.md` (orientation + gotchas) → `DOCS/certification.txt` (what is

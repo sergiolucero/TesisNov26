@@ -289,11 +289,13 @@ search to buy real margin -- which is what the 0.0258 shows.
 
 This also disposes of a reading that the two-point version of this document
 invited: that the fix was "spend more samples".  It was not, in the sense of a
-dose-response.  It was that at 256 scenarios the optimiser could see enough of
-the tail to stop at a policy that clears its own sample constraint with margin,
-and the diagnostic for whether that happened is the train CVaR, not M.  A run at
-M = 256 that still ends with CVaR_G on the hinge would be expected to fail out of
-sample, and that hypothesis is untested.
+dose-response.  What the three rows above suggested --- and what the next section
+then REFUTED --- was that the diagnostic for whether a run would certify is the
+train CVaR at the stopping point: both failures ended on the hinge, the winner
+did not.  The replica below ends on the hinge and certifies at 0.9873.  The hinge
+is therefore a symptom of an under-sized archive, not a predictor of out-of-sample
+failure, and the reason is visible in the policy that produced it: the replica
+spends 137.5 m3/d, not 76 or 86.
 
 Operational note, for whoever repeats this: the certificate had to be recovered
 by hand.  The Colab CLI on this workstation lost its own package
@@ -304,3 +306,72 @@ CLI was repaired with `pip install --force-reinstall google-colab-cli==0.8.0`,
 the zip fetched from `content/out3d_colab/certify_2001_m128/certify_results.zip`,
 and the session then stopped -- a live session that is not stopped keeps the only
 free GPU slot and every later launch fails 'Allocation refused'.
+
+THE M_TRAIN = 256 SAMPLING REPLICA: 0.9873, AND THE HINGE LOSES ITS DIAGNOSTIC
+=============================================================================
+Question: was the 0.9844 certificate a property of the m_train = 256 recipe, or
+of the particular 256 scenarios it was trained on?  --seed moves only the
+optimiser seed, so a replica needs the scenario draws to move; --seed-train /
+--seed-test were added for this (commit e16e6a7) and the design was
+pre-registered in DOCS/2001_replica.md before the number existed.
+
+    archive      train 9000..9255, test 700000..700127   (disjoint from
+                 every other draw: 1000..1255, 500000..500127, and every
+                 certification seed block)
+    search       one start from q = 0, 140 evals, budget 70 min (the tier
+                 reclaimed the sessions of every longer attempt -- see below)
+    result       q* = [0, 0, 43.75, 0, 0, 12.5, 50, 0, 31.25], sum 137.5 m3/d
+                 over 4 wells, f* = 881 305
+    in-run       train M=256 mean_J 868 594, cvar_G +0.1127, rel 0.9688
+                 test  M=128 mean_J 868 560, cvar_G -0.1539, rel 0.9844
+    CERTIFIED    fresh seeds 614400-616447, n = 2048, T4 float32, 754 s:
+                 reliability 0.9873 (2022/2048), Wilson [0.9815, 0.9913],
+                 mean J 868 470, 0.366 s/scenario
+
+It certifies, and it certifies higher than the original.  So m_train = 256 does
+reproduce across archives: the 0.9844 was not the luck of one draw.  What is NOT
+reproducible is the *cost*: 137.5 m3/d against 107.11, +14% objective, because
+this run had one start and 140 evals instead of three starts and 217.  Under-
+converged, the search buys reliability with water rather than with placement ---
+the same direction the 64 -> 256 jump took, one step further.
+
+THE PRE-REGISTERED TABLE, AND HOW IT READ
+-----------------------------------------
+The replica was written down against four outcomes; it landed on row 2.
+
+  certified 0.9873, interval excludes the gate, train CVaR +0.1127 (ON the hinge)
+  -> "recipe works, but the hinge diagnostic is not sufficient"
+
+That is the outcome that cost this document its previous paragraph.  The claim
+being tested was: "a run at M = 256 that still ends with CVaR_G on the hinge
+would be expected to fail out of sample".  It does not fail.  What the three-row
+sample-size table actually shows is that both FAILURES were on the hinge, which
+is a one-way implication read backwards.
+
+Why the hinge looked predictive, and what to use instead:
+  * at 76.17 and 85.94 m3/d the policies are under-watered AND on the hinge, so
+    the two defects are confounded in those two runs;
+  * the replica is on the hinge and reliable because it spends 137.5 m3/d, i.e.
+    it is over-watered enough that the population constraint clears even though
+    the sample one does not;
+  * so the honest statement is about water and placement, with the sample CVaR
+    as a symptom that a small archive may be under-designing, not as a test that
+    predicts a certificate.
+
+The one thing that survives is the negative use of the diagnostic: a policy that
+sits on the hinge AND spends little water (76-86 m3/d) failed twice out of two
+tries.  Nothing here says a hinged policy at 137 m3/d will fail, and it did not.
+
+OPERATIONAL: WHAT THE TIER WILL AND WILL NOT RUN
+-----------------------------------------------
+The pre-registered job was three starts x 217 evals (5 h).  It was launched and
+the session was reclaimed after 55 min, at it=10 / evals=102 of start 1, with no
+artifacts -- the same failure that lost the two m=128 multi-start arms.  The
+surviving m=256 run (5.6 h) shows this is probabilistic, not a hard limit, but
+the expectation has to be that a single free-tier session will not carry a 5 h
+GPU job.  The replica was therefore relaunched as ONE start x 140 evals (70 min)
+and completed comfortably.  Two lessons, both already in the notes and both
+relearned:
+  * size a job to ~70 min, not to the budget the science would like;
+  * the finished session was left alive by --keep and the next launch failed
+    with "Allocation refused" three times: stop the session, then launch.

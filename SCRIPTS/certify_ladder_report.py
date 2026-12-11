@@ -41,6 +41,9 @@ ANCHOR_M256 = ("c2001_m256_t4", 107.112952)
 # the m_train = 128 middle rung, certified 2026-12-10: 85.94 m3/d on two wells,
 # below the m=64 policy's reliability, which is why the curve is not monotone
 ANCHOR_M128 = ("c2001_m128_t4", 85.9375)
+# the m_train = 256 SAMPLING replica (disjoint archive), certified 2026-12-11:
+# 137.5 m3/d over four wells at 0.9873 -- certified while sitting on the hinge
+ANCHOR_M256B = ("c2001_m256b_t4", 137.5)
 
 
 # the exact z used by certify_policy.py / certify_gpu.py, so every interval in
@@ -145,9 +148,14 @@ def main() -> int:
     if anchor:
         rows.append((ANCHOR[1], anchor, "optimizer m64, 4 wells"))
     m256 = _job("certify_2001_m256", ANCHOR_M256[0], _load_dirs(
-        sorted(CERT.glob("certify_2001_m256*"))))
+        [d for d in CERT.glob("certify_2001_m256*")
+         if "m256b" not in d.name]))
     if m256:
         rows.append((ANCHOR_M256[1], m256, "optimizer m256, 4 wells"))
+    m256b = _job("certify_2001_m256b", ANCHOR_M256B[0], _load_dirs(
+        sorted(CERT.glob("certify_2001_m256b*"))))
+    if m256b:
+        rows.append((ANCHOR_M256B[1], m256b, "optimizer m256 replica, 4 wells"))
     m128 = _job("certify_2001_m128", ANCHOR_M128[0], _load_dirs(
         sorted(CERT.glob("certify_2001_m128*"))))
     if m128:

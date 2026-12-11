@@ -1552,8 +1552,9 @@ family of designs, and this chapter can now say which family matters.
   \includegraphics[width=0.86\linewidth]{figs/t2001_capacity_ladder.png}
   \caption{Reliability against total extraction on the 2001 problem, with Wilson
   $95\%$ intervals: the uniform ladder (squares) and the three optimized
-  concentrated designs (circles), whose sample sizes run $64$, $128$ and $256$
-  from left to right. The dotted line is the ladder's mean cost on a twin axis.
+  concentrated designs (circles): the $M_{\text{train}}=64$ and $128$ policies,
+  then the $M=256$ certificate and its independent sampling replica at
+  $137.5$~m$^3$/d. The dotted line is the ladder's mean cost on a twin axis.
   The $107$~m$^3$/d\ design clears the $0.94$ gate by four points while the
   uniform design needs nearly twice the water to miss it, and the two smaller
   arches --- more water than the $M=64$ policy, less reliable than it --- are the
@@ -1571,23 +1572,38 @@ $85.94$~m$^3$/d\ policy, certified on fresh seeds at $n=2048$:
 \end{equation}
 That is \emph{rejected}, and it is \emph{below} the $M=64$ policy. Raising the
 archive from $64$ to $128$ scenarios bought nothing and cost reliability, so
-``more samples, better policy'' is false as stated. What the three points do
-separate is where the search stopped relative to its own constraint: the two runs
-that failed out of sample ($0.8975$ and $0.8911$) both ended with the sample
-$\mathrm{CVaR}_G$ sitting on the hinge, at $+0.070$ and $+0.095$~mg/L, against
-held-out values of $+1.41$ and $+1.555$; the run that certified ended at
-$+0.0258$, four times smaller, with a held-out value of $+0.113$. With
-$\alpha=0.05$ the CVaR averages the worst $0.05M$ scenarios --- $3.2$, $6.4$ and
-$12.8$ of them --- and three tail draws are a statistic with no usable gradient,
-so the compass search descends into a region that is feasible for those draws and
-feasible for the population only by luck. It was unlucky twice.
+``more samples, better policy'' is false as stated.
 
-The practical consequence is a change of diagnostic, not of recipe:
-\emph{look at where the train CVaR stopped, not at how many scenarios were
-drawn.} A run at $M=256$ that still finishes with $\mathrm{CVaR}_G$ on the hinge
-would be expected to fail out of sample, and that prediction is untested here ---
-one policy per sample size is not a controlled experiment, and the tail-count
-argument is a hypothesis fitted to three points.
+What separates the two failures from the success is not, it turns out, a
+diagnostic that can be read off a run. The tempting reading is that both failures
+ended with the sample $\mathrm{CVaR}_G$ sitting on the hinge ($+0.070$ and
+$+0.095$~mg/L against held-out $+1.41$ and $+1.555$) while the winner ended at
+$+0.0258$, so that a hinged run predicts an out-of-sample failure. That reading
+was tested by an independent replica --- the same $M=256$ recipe on a completely
+disjoint archive, $9000..9255$ and $700000..700127$, with the outcome
+pre-registered --- and it is \emph{false}:
+
+\begin{equation}
+    M_{\text{train}}=256\ \text{replica}:\quad 0.9873\ \ [0.9815,\,0.9913],
+    \quad \text{train } \mathrm{CVaR}_G = +0.1127 .
+\end{equation}
+
+The replica ends squarely on the hinge and certifies, and higher than the
+original. So the archive size reproduces --- $M=256$ is not one lucky draw ---
+but the hinge is not a test. The confound is water: the two failures sat on the
+hinge \emph{and} spent $76$ and $86$~m$^3$/d, while the replica spends
+$137.5$~m$^3$/d, enough that the population constraint clears even though the
+sample one does not. The training CVaR is a symptom of an archive that may be
+under-designing, not a predictor of a certificate; its only defensible use is the
+negative one, that a hinged policy spending $76$-$86$~m$^3$/d failed twice out of
+two tries.
+
+The replica also prices the search. It had one start and $140$ evaluations
+against the certificate's three and $217$, and it bought reliability with
+$137.5$~m$^3$/d instead of $107.11$ --- $28\%$ more water for $14\%$ more
+objective at the same or better reliability. Under-convergence is paid in water,
+which is worth remembering before quoting a single number for what this plume
+needs.
 
 The A100 float64 re-score of the
 $M=256$ policy never provisioned (fourteen consecutive ``service unavailable''

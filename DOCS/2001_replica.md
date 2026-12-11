@@ -1,6 +1,10 @@
 # The m_train = 256 replica: is 0.9844 the recipe or the draw?
 
-**Status:** in flight (launched 2026-12-10 17:00, T4 float32, ~5.2 h).
+**Status:** ANSWERED — row 2 of the table below.  Certified 0.9873
+[0.9815, 0.9913] on seeds 614400-616447, mean J 868 470, with train CVaR_G =
++0.1127 sitting ON the hinge.  The recipe reproduces; the hinge diagnostic does
+not.  Details and the operational story are in the last two sections of
+`DOCS/certification.txt`.
 
 ## The question
 
@@ -62,3 +66,33 @@ m=256 run took 20 322 s (5.6 h) end to end and needed `--batch-chunk 4` to fit
 
 Artifacts land in `out3d_colab/run_2001_m256_b/` (`policy.json`, `metrics.json`,
 `run_config.json`, `colab3d_results.zip`).
+
+## Result
+
+| | the certificate | this replica |
+|---|---|---|
+| q* | [0,0,0,0,0,31.95,14.98,41.16,19.03] | [0,0,43.75,0,0,12.5,50,0,31.25] |
+| total | 107.11 m3/d | **137.5 m3/d** |
+| active wells | 4 | 4 |
+| f* | 758 192 | 881 305 |
+| train CVaR_G | +0.0258 | **+0.1127 (on the hinge)** |
+| in-run test rel | 0.9766 | 0.9844 |
+| CERTIFIED | 0.9844 [0.9780, 0.9889] | **0.9873 [0.9815, 0.9913]** |
+| mean J (certified) | 757 597 | 868 470 |
+
+Two findings, one of which reverses the previous note:
+
+1. **The recipe reproduces.** `m_train = 256` on a completely disjoint archive
+   certifies again, and slightly higher. The 0.9844 was not one lucky draw.
+2. **The hinge diagnostic is refuted.** The pre-registered row 2 fired: train
+   CVaR on the hinge, certificate in hand. "A hinged M=256 run will fail out of
+   sample" is false. The two failures in the three-point sample-size table were
+   on the hinge *and* under-watered (76.17 and 85.94 m3/d); the replica is on the
+   hinge and spends 137.5 m3/d, and it clears the population constraint anyway.
+   The confound is water, not the hinge.
+
+A third finding is about search budget rather than statistics: one start and 140
+evals (this run) lands 28% more water than three starts and 217 evals (the
+certificate), for +14% cost. Under-convergence is paid in water, not in
+reliability. That is worth knowing before quoting "107 m3/d is enough for this
+plume" -- 107 is what a converged search finds; a short one costs about 137.

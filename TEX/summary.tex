@@ -248,16 +248,19 @@ not over-spent --- at $107$\,\mth\ still scoring $0.9844$ where uniform $200$
 \,\mth\ scores $0.9463$. The sample-size curve is now three certified points, and it is
 \emph{not} monotone: $M_{\text{train}}=64$ gives $0.8975$, $128$ gives $0.8911$
 (rejected, and \emph{below} the smaller archive) and $256$ gives $0.9844$. More
-samples are not a dose-response here. The variable that separates the one success
-from both failures is where the search stopped relative to its own constraint: the
-two policies that failed out of sample ended with the sample $\mathrm{CVaR}_G$ on
-the hinge ($+0.070$ and $+0.095$\,mg/L against held-out $+1.41$ and $+1.555$),
-while the one that certified ended at $+0.0258$ against $+0.113$. With
-$\alpha=0.05$ the CVaR averages the worst $0.05M$ scenarios --- three, six and
-thirteen of them --- and three tail draws give a constraint whose gradient is
-noise, so the search descends into a region that is feasible for its sample and
-feasible for the population only by luck. The diagnostic to carry away is
-therefore the train CVaR at the stopping point, not the archive size.
+samples are not a dose-response here.
+
+The tempting explanation was that the two failures ended with the sample
+$\mathrm{CVaR}_G$ on the hinge ($+0.070$ and $+0.095$\,mg/L against held-out
+$+1.41$ and $+1.555$) while the success ended at $+0.0258$, so that a hinged run
+predicts an out-of-sample failure. That was tested rather than asserted: an
+independent replica of the $256$ recipe, on a completely disjoint archive, with
+the outcome written down in advance, measures $\mathbf{0.9873}$
+$\wif{0.9815, 0.9913}$ --- \emph{while sitting on the hinge} at $+0.1127$. The
+hinge is therefore not a test. What the three rows actually separate is water:
+the failures spent $76$ and $86$\,\mth\ and the replica spends $137.5$, enough
+that the population constraint clears even when the sample one does not. The
+archive size reproduces; the diagnostic does not, and the chapter says so.
 
 The certificate itself is T4 float32 because the A100 never provisioned, a card
 difference that has never exceeded $2\times10^{-5}$ in per-scenario cost on this

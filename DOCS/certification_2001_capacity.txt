@@ -13,6 +13,7 @@ certificate.  Draws pooled here: a100/float64@608192, t4/float32@604096, t4/floa
    107.11 optimizer m256, 4 wells    2048   0.9844   [0.9780, 0.9889]      EXCLUDES     757597
    112.50 uniform on 9 wells         2048   0.7979   [0.7799, 0.8147]      REJECTED     777722
    135.00 uniform on 9 wells         2048   0.8711   [0.8559, 0.8849]      REJECTED     859732
+   137.50 optimizer m256 replica, 4 wells  2048   0.9873   [0.9815, 0.9913]      EXCLUDES     868470
    180.00 uniform on 9 wells         5120   0.9252   [0.9177, 0.9321]      REJECTED    1023812
    200.00 uniform on 9 wells         5120   0.9463   [0.9398, 0.9521]     straddles    1096735
 
@@ -32,7 +33,8 @@ ADJACENT RUNGS, POOLED TWO-PROPORTION TEST
     90.00 ->    107.11   z = +23.85   p = 9.59e-126   DISTINGUISHABLE
    107.11 ->    112.50   z = -19.16   p = 7.76e-82   DISTINGUISHABLE
    112.50 ->    135.00   z = +6.31   p = 2.86e-10   DISTINGUISHABLE
-   135.00 ->    180.00   z = +7.22   p = 5.16e-13   DISTINGUISHABLE
+   135.00 ->    137.50   z = +14.50   p = 1.24e-47   DISTINGUISHABLE
+   137.50 ->    180.00   z = -10.24   p = 1.3e-24   DISTINGUISHABLE
    180.00 ->    200.00   z = +4.35   p = 1.35e-05   DISTINGUISHABLE
 
 CHEAPEST CERTIFIABLY COMPLIANT DESIGN ON THIS LADDER: 107.11 m3/d

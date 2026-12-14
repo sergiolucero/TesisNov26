@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 
 REPO = "https://github.com/sergiolucero/TesisNov26"
-COMMIT = "2f7e589"
+COMMIT = "bdfbcae"
 WORK = Path("/content") if Path("/content").is_dir() else Path(".")
 
 SPEC = {
@@ -2774,7 +2774,12 @@ def main() -> int:
                          "runs reuse this certifier instead of forking it")
     args = ap.parse_args()
     if args.spec:
-        SPEC.update(json.loads(Path(args.spec).read_text(encoding="utf-8")))
+        # colab run uploads only this file: the repo clone is where SCRIPTS/
+        # lives, so a relative --spec is resolved against the clone
+        sp = Path(args.spec)
+        if not sp.exists():
+            sp = _repo() / sp
+        SPEC.update(json.loads(sp.read_text(encoding="utf-8")))
 
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
     default_jobs = {

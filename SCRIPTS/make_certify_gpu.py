@@ -11,7 +11,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = json.loads((ROOT / "SCRIPTS" / "_certify_spec.json").read_text(encoding="utf-8"))
-COMMIT = "2f7e589"
+COMMIT = "bdfbcae"
 spec_lit = json.dumps(spec, indent=1, sort_keys=True)
 
 HEADER = '''#!/usr/bin/env python3
@@ -201,7 +201,12 @@ def main() -> int:
                          "runs reuse this certifier instead of forking it")
     args = ap.parse_args()
     if args.spec:
-        SPEC.update(json.loads(Path(args.spec).read_text(encoding="utf-8")))
+        # colab run uploads only this file: the repo clone is where SCRIPTS/
+        # lives, so a relative --spec is resolved against the clone
+        sp = Path(args.spec)
+        if not sp.exists():
+            sp = _repo() / sp
+        SPEC.update(json.loads(sp.read_text(encoding="utf-8")))
 
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
     default_jobs = {

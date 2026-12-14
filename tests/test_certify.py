@@ -214,6 +214,7 @@ class ShiftSweepSpec(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         src = (root / "SCRIPTS" / "certify_gpu.py").read_text(encoding="utf-8")
         self.assertIn('ap.add_argument("--spec"', src)
-        self.assertIn("SPEC.update(json.loads(Path(args.spec)", src)
+        self.assertIn("SPEC.update(json.loads(sp.read_text", src)
+        self.assertIn("sp = _repo() / sp", src)
         maker = (root / "SCRIPTS" / "make_certify_gpu.py").read_text(encoding="utf-8")
         self.assertIn('ap.add_argument("--spec"', maker)

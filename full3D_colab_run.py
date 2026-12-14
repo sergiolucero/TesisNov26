@@ -3405,6 +3405,34 @@ def _compliance_points(p: dict, ly: float, z_mid: float) -> list:
     return [[float(x), float(y), z_mid] for x in xs for y in ys]
 
 
+def parse_prior_overrides(items) -> dict:
+    """Parse ``--prior key=value`` strings into typed config overrides.
+
+    The prior knobs (grad, k0, sigma, ell_*, source_*, ...) are plain keys of
+    the config dict, so one generic flag lets a robustness sweep re-optimise on
+    a shifted prior without a new flag per knob.  Values are int, float, or str.
+    """
+    out = {}
+    for it in items or []:
+        if "=" not in it:
+            raise ValueError("--prior expects key=value, got " + repr(it))
+        k, _, v = it.partition("=")
+        k = k.strip()
+        if not k:
+            raise ValueError("--prior has an empty key: " + repr(it))
+        v = v.strip()
+        if not v:
+            raise ValueError("--prior has an empty value: " + repr(it))
+        try:
+            out[k] = int(v)
+        except ValueError:
+            try:
+                out[k] = float(v)
+            except ValueError:
+                out[k] = v
+    return out
+
+
 def build_config(preset: str, overrides: dict) -> dict:
     p = dict(PRESETS[preset])
     lx = p.get("lx", 200.0)
@@ -3517,6 +3545,11 @@ def main() -> None:
     ap.add_argument("--q", default=None,
                     help="comma-separated q* vector for --slices-only, e.g. "
                          "\"0,0,0.586,0,0,0,0,34.57,0\"")
+    ap.add_argument("--prior", action="append", default=None,
+                    metavar="KEY=VALUE",
+                    help="override one prior/physics knob, e.g. "
+                         "--prior grad=0.0005 or --prior sigma=0.65 (repeatable; "
+                         "see DOCS/2001_robustness.md)")
     ap.add_argument("--cvar-margin", type=float, default=None, metavar="MG_L",
                     help="mg/L of CVaR headroom the SAA sample must hold: the "
                          "penalty acts on (CVaR_G + margin), so a positive value "
@@ -3555,6 +3588,8 @@ def main() -> None:
         overrides["batch_chunk"] = args.batch_chunk
     if args.flow_chunk is not None:
         overrides["flow_chunk"] = args.flow_chunk
+    if args.prior:
+        overrides.update(parse_prior_overrides(args.prior))
     if args.cvar_margin is not None:
         overrides["g_margin"] = args.cvar_margin
     if args.slices1d:

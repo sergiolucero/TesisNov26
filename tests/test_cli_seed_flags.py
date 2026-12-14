@@ -72,3 +72,36 @@ class CliTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PriorOverrideTest(unittest.TestCase):
+    """--prior key=value is how a shifted-prior re-optimisation is launched; a
+    typo must not silently optimise the unshifted problem."""
+
+    def test_parse_types_and_multiple_knobs(self):
+        d = f3.parse_prior_overrides(["grad=0.0005", "k0=7", "sigma=0.65",
+                                      "source_xyz=1,2,3"])
+        self.assertEqual(d["grad"], 0.0005)
+        self.assertEqual(d["k0"], 7)
+        self.assertIsInstance(d["k0"], int)
+        self.assertEqual(d["sigma"], 0.65)
+        self.assertEqual(d["source_xyz"], "1,2,3")   # unparsable -> string
+
+    def test_empty_and_malformed_raise(self):
+        for bad in (["grad"], ["=1"], ["grad="]):
+            with self.assertRaises(ValueError):
+                f3.parse_prior_overrides(bad)
+
+    def test_a_prior_override_reaches_build_config(self):
+        cfg = f3.build_config("paperGPU_2001",
+                              f3.parse_prior_overrides(["grad=0.0005"]))
+        self.assertEqual(cfg["grad"], 0.0005)
+        self.assertEqual(cfg["k0"], 10.0)          # untouched knobs stay put
+        self.assertEqual(cfg["sigma"], 0.5)
+
+    def test_cli_help_mentions_prior(self):
+        out = subprocess.run([sys.executable, str(ROOT / "full3D_colab_run.py"),
+                              "--help"], cwd=str(ROOT), capture_output=True,
+                             text=True).stdout
+        self.assertIn("--prior", out)
+        self.assertIn("KEY=VALUE", out)

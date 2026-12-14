@@ -135,6 +135,9 @@ def main() -> int:
                     help="do not launch: poll and collect a job already running "
                          "in <out>/ on the session named by --config (use "
                          "after a driver lost its polls)")
+    ap.add_argument("--prior", action="append", default=None,
+                    metavar="KEY=VALUE",
+                    help="forwarded to full3D_colab_run.py --prior (repeatable)")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--script-args", default="",
                     help="extra args for full3D_colab_run.py, e.g. '--zip'")
@@ -182,6 +185,8 @@ def main() -> int:
         val = getattr(args, dest, None)
         if val:
             script_args += [flag, str(val)]
+    for val in (args.prior or []):
+        script_args += ["--prior", str(val)]
     if args.script_args:
         script_args += args.script_args.split()
     script_args += ["--out", outdir]

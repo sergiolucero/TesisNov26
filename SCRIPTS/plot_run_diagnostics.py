@@ -703,6 +703,47 @@ def run(run_dir: Path, driver_log: Optional[Path] = None, out_dir: Optional[Path
     return rep
 
 
+def _stack(paths: Sequence[Optional[str]], out: Path, pad: int = 26) -> Optional[str]:
+    """Stack figures vertically at one common print width, on a white canvas.
+
+    The thesis includes these at ``0.86\\linewidth``; panel widths of 1066 and
+    748 px do not line up on their own, and a figure whose two halves have
+    different scales reads as if the axes were not comparable.
+    """
+    from PIL import Image
+    ims = [Image.open(p).convert("RGB") for p in paths if p and Path(p).exists()]
+    if not ims:
+        return None
+    w = max(im.width for im in ims)
+    rows = [im if im.width == w else
+            im.resize((w, int(round(im.height * w / im.width))), Image.LANCZOS)
+            for im in ims]
+    H = sum(r.height for r in rows) + pad * (len(rows) + 1)
+    canvas = Image.new("RGB", (w + 2 * pad, H), "white")
+    y = pad
+    for r in rows:
+        canvas.paste(r, (pad, y))
+        y += r.height + pad
+    out.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(out)
+    return str(out)
+
+
+def montage(rep: dict, out_dir: Path, tag: str = "t2001_replica") -> dict:
+    """The two print-width panels the thesis includes: search, then plume."""
+    f = rep.get("figures", {})
+    res: dict = {}
+    s = _stack([f.get("obj_evolution"), f.get("obj_terms")],
+               Path(out_dir) / ("%s_search.png" % tag))
+    if s:
+        res["search"] = s
+    q = _stack([f.get("plume_slices"), f.get("plume_trace")],
+               Path(out_dir) / ("%s_plume.png" % tag))
+    if q:
+        res["plume"] = q
+    return res
+
+
 def print_summary(rep: dict) -> None:
     t = rep["terms"]
     p = t["parts"]
@@ -752,12 +793,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ap.add_argument("--stride", type=int, default=1, help="use every Nth frame")
     ap.add_argument("--picks", default="0,7,13,23",
                     help="frame indices for the slice figure")
+    ap.add_argument("--montage", default=None,
+                    help="also stack the panels into two print-width figures "
+                         "in this directory (e.g. TEX/figs)")
+    ap.add_argument("--tag", default="t2001_replica",
+                    help="filename prefix for --montage (default: t2001_replica)")
     ap.add_argument("-q", "--quiet", action="store_true")
     a = ap.parse_args(argv)
     picks = [int(x) for x in str(a.picks).replace(" ", "").split(",") if x != ""]
     rep = run(Path(a.run), Path(a.driver_log) if a.driver_log else None,
               Path(a.out) if a.out else None, not a.no_movie, a.fps, a.stride,
               picks, not a.quiet)
+    if a.montage and rep.get("figures"):
+        got = montage(rep, Path(a.montage), a.tag)
+        rep["montage"] = got
+        if not a.quiet:
+            for k, v in got.items():
+                print("       montage   %-13s %s" % (k, v))
     return 0 if rep.get("figures") else 2
 
 

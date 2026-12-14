@@ -257,6 +257,20 @@ class ArtifactTest(unittest.TestCase):
         self.assertIn("obj_terms", rep["figures"])
         self.assertIn("plume_slices", rep["figures"])
 
+    def test_montage_stacks_the_panels_at_one_width(self):
+        from PIL import Image
+        rep = diag.run(self.run, self.log, movie=False, verbose=False)
+        got = diag.montage(rep, self.tmp / "figs", tag="t")
+        self.assertEqual(set(got), {"search", "plume"})
+        panels = {"search": ("obj_evolution", "obj_terms"),
+                  "plume": ("plume_slices", "plume_trace")}
+        for key, path in got.items():
+            im = Image.open(path)
+            srcs = [Image.open(rep["figures"][n]) for n in panels[key]]
+            self.assertEqual(im.width, max(s.width for s in srcs) + 2 * 26)
+            self.assertGreater(im.height, sum(s.height for s in srcs))
+            self.assertEqual(im.mode, "RGB")
+
     def test_the_cli_succeeds_quietly(self):
         rc = diag.main(["--run", str(self.run), "--driver-log", str(self.log),
                         "--no-movie", "-q"])

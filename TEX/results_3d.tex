@@ -1605,6 +1605,23 @@ objective at the same or better reliability. Under-convergence is paid in water,
 which is worth remembering before quoting a single number for what this plume
 needs.
 
+Figures~\ref{fig:3d-2001-replica-search} and~\ref{fig:3d-2001-replica-plume} are drawn
+from the run's own artifacts --- the per-iteration log the detached driver streams, the
+four terms of the cost functional at $\mathbf{q}^*$, and the $24$ captured concentration
+fields --- with no re-simulation, so they describe the policy that was certified and not
+a reconstruction of it. Three things are visible in them that no single number carries.
+The search stops on the constraint boundary rather than at the budget: the hinge penalty
+is $1.4\%$ of $f^*$ while $J_{\text{pump}}$ is $58\%$ of it, which is the sample CVaR
+sitting on the hinge seen in Table~\ref{tab:3d-2001-m256}. The optimum is interior in
+pumping --- the last accepted move \emph{removes} $6.25$~m$^3$/d and still improves ---
+so plant capacity is not the binding constraint. And the plume: the peak mean in the
+compliance box falls from $25.5$ to $4.5$~mg/L, the box mean under $\mathbf{q}^*$ drops
+below the $1$~mg/L gate after $986$~d, and the domain mass at the final frame is
+$3008\times$ smaller --- with the caveat the untreated series makes unavoidable, that it
+too decays ($25.5\to3.35$~mg/L) because the gradient carries the five-year source history
+past $x=100$~m, so the policy's job is to get the box mean down \emph{before} advection
+does it.
+
 The A100 float64 re-score of the
 $M=256$ policy never provisioned (fourteen consecutive ``service unavailable''
 responses), so the certificate is T4 float32; the two cards have never disagreed
@@ -1614,6 +1631,19 @@ that is a limitation and not a doubt. Finally, a positive CVaR margin
 for a regime where the archive cannot be enlarged; it was not needed here and is
 not reported as a result.
 
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figs/t2001_replica_search.png}
+  \caption{Where the replica's search stopped, read from the detached driver's per-iteration log. Above: the best penalised objective against evaluations, and the design that produced the curve on a twin axis; the vertical line is the iteration where the pattern step halves from $12.5$ to $6.25$~m$^3$/d, and the dashed reference is the no-pumping cost $J=160$k, compliant in $11.7\%$ of draws. Below: the waterfall of the cost functional at $\mathbf{q}^*$, whose hinge penalty is $12.7$k, $1.4\%$ of $f^*$ --- the stopping point lies on the chance constraint and not at an interior optimum.}
+  \label{fig:3d-2001-replica-search}
+\end{figure}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.86\linewidth]{figs/t2001_replica_plume.png}
+  \caption{The plume the certified replica inherits and the plume it leaves, scenario 0 of the held-out draws, on the compliance plane ($z=9.4$~m) and on a section through a well row ($y=52$~m), on one logarithmic colour scale spanning five decades (the source cell saturates by design), with the compliance lattice as a dashed box and the wells sized by $\mathbf{q}^*$. Below: the compliance-box and domain mean concentrations against time. The untreated box mean also decays ($25.5\to3.35$~mg/L) as the gradient carries the source history downstream; under $\mathbf{q}^*$ it peaks at $4.5$~mg/L, is out of violation after $986$~d, and leaves $3008\times$ less mass in the final frame.}
+  \label{fig:3d-2001-replica-plume}
+\end{figure}
 \subsection{What the two cards say about precision}
 
 The 2001 problem is the cleanest measurement of numerical precision in the

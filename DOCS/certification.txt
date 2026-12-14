@@ -375,3 +375,35 @@ relearned:
   * size a job to ~70 min, not to the budget the science would like;
   * the finished session was left alive by --keep and the next launch failed
     with "Allocation refused" three times: stop the session, then launch.
+
+IS THE 107.11 m3/d POLICY ROBUST?  TEN KNOBS, ALL CLEAR THE O-6 FLOOR
+====================================================================
+The certificate above is for the prior the policy was optimised on.  Stage O-6
+asks what happens under moderate distribution shift: reliability >= 1-alpha-5%
+= 0.90 and cost degradation <= 20%.  The policy q was held fixed and one prior
+knob moved per job (SCRIPTS/_shift_spec.json, ten jobs, same grid/wells/lattice
+/cost model, fresh seeds 616448-616959 at n = 512):
+
+    gradient +50%          1.0000   -1.4% J     PASS
+    sigma -30%             0.9961    0.0%       PASS
+    source strength -30%   0.9883  -14.5%       PASS
+    ell -40%               0.9863    0.0%       PASS
+    ell +50%               0.9727    0.0%       PASS
+    leak duration +25%     0.9629   +9.6%       PASS
+    source strength +30%   0.9531  +14.4%       PASS
+    sigma +30%             0.9434   -0.1%       PASS
+    conductivity -30%      0.9199    0.1%       PASS
+    gradient -50%          0.9160    0.1%       PASS
+
+The three lowest were refilled at n = 2048 on fresh seeds 616960-619007:
+
+    gradient -50%          0.9287 [0.9167, 0.9391]   clears the 0.90 floor
+    conductivity -30%      0.9307 [0.9188, 0.9409]   clears the 0.90 floor
+    sigma +30%             0.9448 [0.9341, 0.9539]   clears, straddles 0.94
+
+So the plan is robust by the O-6 standard and not invulnerable: the knobs that
+hurt are the hydraulic ones (halved gradient, conductivity -30%), which slow the
+flush and cost about 5.5 points of reliability -- enough to fall below the 0.94
+compliance gate if that gate is read as unconditional, not enough to breach the
+0.90 robustness floor.  Cost moves only where the source budget moves.
+See DOCS/2001_robustness.md.

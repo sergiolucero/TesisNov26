@@ -2768,7 +2768,13 @@ def main() -> int:
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--device", default=None)
     ap.add_argument("--out", default=None)
+    ap.add_argument("--spec", default=None,
+                    help="extra JSON {job: config} merged into SPEC at runtime; "
+                         "used by the distribution-shift sweep so that robustness "
+                         "runs reuse this certifier instead of forking it")
     args = ap.parse_args()
+    if args.spec:
+        SPEC.update(json.loads(Path(args.spec).read_text(encoding="utf-8")))
 
     dtype = args.dtype or ("float64" if args.card == "a100" else "float32")
     default_jobs = {

@@ -1,0 +1,76 @@
+[
+ {
+  "job": "shift_sigma_hi",
+  "knob": {
+   "sigma": 0.65
+  },
+  "what": "heterogeneity +30%"
+ },
+ {
+  "job": "shift_sigma_lo",
+  "knob": {
+   "sigma": 0.35
+  },
+  "what": "heterogeneity -30%"
+ },
+ {
+  "job": "shift_ell_hi",
+  "knob": {
+   "ell_x": 30.0,
+   "ell_y": 30.0,
+   "ell_z": 9.0
+  },
+  "what": "correlation length +50%"
+ },
+ {
+  "job": "shift_ell_lo",
+  "knob": {
+   "ell_x": 12.0,
+   "ell_y": 12.0,
+   "ell_z": 4.0
+  },
+  "what": "correlation length -40%"
+ },
+ {
+  "job": "shift_source_hi",
+  "knob": {
+   "source_c": 130.0
+  },
+  "what": "source strength +30%"
+ },
+ {
+  "job": "shift_source_lo",
+  "knob": {
+   "source_c": 70.0
+  },
+  "what": "source strength -30%"
+ },
+ {
+  "job": "shift_days_hi",
+  "knob": {
+   "source_days": 456.0
+  },
+  "what": "leak duration +25%"
+ },
+ {
+  "job": "shift_grad_hi",
+  "knob": {
+   "grad": 0.0015
+  },
+  "what": "head gradient +50%"
+ },
+ {
+  "job": "shift_grad_lo",
+  "knob": {
+   "grad": 0.0005
+  },
+  "what": "head gradient -50%"
+ },
+ {
+  "job": "shift_k0_lo",
+  "knob": {
+   "k0": 7.0
+  },
+  "what": "conductivity -30%"
+ }
+]

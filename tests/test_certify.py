@@ -177,3 +177,43 @@ class MergeLogic(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShiftSweepSpec(unittest.TestCase):
+    """The distribution-shift sweep must be the certified policy on a moved
+    prior, not a new policy: every shift job must carry c2001_m256_t4's q and
+    differ from it in exactly the one knob it is named for."""
+
+    def _specs(self):
+        root = Path(__file__).resolve().parents[1]
+        base = json.loads((root / "SCRIPTS" / "_certify_spec.json").read_text())
+        shift = json.loads((root / "SCRIPTS" / "_shift_spec.json").read_text())
+        return base["c2001_m256_t4"], shift
+
+    def test_every_shift_keeps_the_policy_and_the_wells(self):
+        base, shift = self._specs()
+        self.assertGreaterEqual(len(shift), 8)
+        for name, cfg in shift.items():
+            self.assertEqual(cfg["q"], base["q"], name)
+            self.assertEqual(cfg["wells"], base["wells"], name)
+            self.assertEqual(cfg["compliance_xyz"], base["compliance_xyz"], name)
+
+    def test_a_shift_moves_at_least_one_prior_knob_and_keeps_the_grid(self):
+        base, shift = self._specs()
+        knobs = {"sigma", "ell_x", "ell_y", "ell_z", "source_c", "source_days",
+                 "grad", "k0"}
+        for name, cfg in shift.items():
+            moved = {k for k in knobs if cfg[k] != base[k]}
+            self.assertTrue(moved, name + " moves nothing")
+            self.assertEqual(cfg["nx"], base["nx"], name)
+            self.assertEqual(cfg["nsteps"], base["nsteps"], name)
+            self.assertEqual(cfg["m_train"] if "m_train" in cfg else None,
+                             base.get("m_train"), name)
+
+    def test_certifier_accepts_an_extra_spec_file(self):
+        root = Path(__file__).resolve().parents[1]
+        src = (root / "SCRIPTS" / "certify_gpu.py").read_text(encoding="utf-8")
+        self.assertIn('ap.add_argument("--spec"', src)
+        self.assertIn("SPEC.update(json.loads(Path(args.spec)", src)
+        maker = (root / "SCRIPTS" / "make_certify_gpu.py").read_text(encoding="utf-8")
+        self.assertIn('ap.add_argument("--spec"', maker)

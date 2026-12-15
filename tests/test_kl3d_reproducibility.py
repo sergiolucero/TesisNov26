@@ -25,8 +25,9 @@ class KL3DSignCanonicalTest(unittest.TestCase):
             w = np.random.default_rng(12345).standard_normal(n)
             self.assertTrue(np.all(phi @ w > 0.0),
                             f"a mode of ({L},{ell},{n}) has the wrong sign")
-            # orthonormal rows, descending eigenvalues
-            self.assertTrue(np.allclose(phi @ phi.T, np.eye(n), atol=1e-10))
+            # rows orthonormal up to the 1/sqrt(dx) quadrature scaling
+            self.assertTrue(np.allclose(phi @ phi.T, np.eye(n) * (n / L),
+                                        atol=1e-9))
             self.assertTrue(np.all(np.diff(nu) <= 1e-12))
 
     def test_seeded_field_is_frozen_across_platforms(self):

@@ -1622,11 +1622,19 @@ too decays ($25.5\to3.35$~mg/L) because the gradient carries the five-year sourc
 past $x=100$~m, so the policy's job is to get the box mean down \emph{before} advection
 does it.
 
-The A100 float64 re-score of the
-$M=256$ policy never provisioned (fourteen consecutive ``service unavailable''
-responses), so the certificate is T4 float32; the two cards have never disagreed
-by more than $2\times10^{-5}$ in per-scenario cost on this problem, which is why
-that is a limitation and not a doubt. Finally, a positive CVaR margin
+The A100 float64 twin of the
+$M=256$ policy never provisioned (quota), so the original certificate is T4
+float32. A GPU float64 certificate was later obtained on a T4 on the
+sign-canonical code: reliability $0.9790$
+$[0.9718, 0.9844]$ at $n=2048$ on fresh seeds, overlapping the float32 interval
+$[0.9780, 0.9889]$, and a fleet-free CPU float64 re-score at $n=512$ gave
+$0.9883$ $[0.9747, 0.9946]$; per-scenario mean cost agrees to
+$2\times10^{-5}$. Precision is therefore not the limiting factor. That test
+also caught a reproducibility bug: \texttt{np.linalg.eigh} leaves eigenvector
+signs to the LAPACK build, so before the fix the same seed sampled a different
+field on numpy 2.4.6 (Colab) and 2.5.3 (local); \texttt{\_eig\_1d} now fixes
+each sign with a deterministic functional, which leaves every distributional
+result above unchanged and makes seeds portable across machines. Finally, a positive CVaR margin
 (\texttt{--cvar-margin}, committed and tested) is the cheaper estimator-level fix
 for a regime where the archive cannot be enlarged; it was not needed here and is
 not reported as a result.
@@ -1737,14 +1745,42 @@ with the same certifier.
   \label{tab:3d-2001-robust}
 \end{table}
 
-The policy is robust: no shift falls below $0.92$ and cost moves only where the
-source budget moves (the prior knobs that do not enter the mass balance leave
-$J$ unchanged to $0.1\%$). It is not invulnerable, and the knobs that hurt are
-the hydraulic ones --- halving the gradient or cutting conductivity by $30\%$
-slows the flush, costs about $5.5$ points of reliability, and lands between the
-two gates: competent by the O-6 standard ($0.9287$ with lower bound $0.9167$
-above $0.90$) but out of compliance by the $0.94$ standard if that gate is read
-as unconditional.
+The policy is robust to any \emph{single} knob: no one-knob shift falls below
+$0.92$ and cost moves only where the source budget moves (the prior knobs that
+do not enter the mass balance leave $J$ unchanged to $0.1\%$). It is not
+invulnerable, and the knobs that hurt are the hydraulic ones --- halving the
+gradient or cutting conductivity by $30\%$ slows the flush, costs about $5.5$
+points of reliability, and lands between the two gates: competent by the O-6
+standard ($0.9287$ with lower bound $0.9167$ above $0.90$) but out of
+compliance by the $0.94$ standard if that gate is read as unconditional.
+
+\paragraph{One knob at a time was optimistic.} Combining the three harmful
+hydraulic knobs gives strong non-additive interactions (same fixed policy,
+fresh seeds; the surprising rows were refilled to $n=2048$):
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{lcc}
+    \hline
+    joint shift & reliability & Wilson \\
+    \hline
+    $\text{grad}\_lo + k0\_lo$        & 0.9648 & $[0.9451, 0.9776]$ \\
+    $\text{grad}\_lo + \sigma\_hi$    & 0.8618 & $[0.8462, 0.8761]$ \\
+    $k0\_lo + \sigma\_hi$             & 0.8765 & $[0.8615, 0.8900]$ \\
+    $\text{grad}\_lo + k0\_lo + \sigma\_hi$ & 0.9111 & $[0.8980, 0.9227]$ \\
+    \hline
+  \end{tabular}
+  \caption{Joint hydraulic distribution shifts of the certified policy
+  ($n=2048$, seeds 625664--627711). Two of the pairs fall below the $0.90$
+  robustness floor. Mean $J$ stays within $0.1\%$ of the base in every row.}
+  \label{tab:3d-2001-joint}
+\end{table}
+
+Two pairs fall below the $0.90$ robustness floor, so the O-6 verdict is
+qualified: the policy is robust to any one prior perturbation but not to a
+joint hydraulic shift, and the interaction is not monotone in the number of
+knobs ($\text{grad}\_lo + k0\_lo$ is better than either alone).
 
 \paragraph{What buying the gate back costs.} The halved gradient is the hardest
 shift, so the natural question is what a policy optimised \emph{for} that prior

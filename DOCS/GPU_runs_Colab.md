@@ -580,3 +580,22 @@ path must keep that backslash and use forward slashes after it —
 `colab download 'content/out3d_colab\certify_2001_t4/certify_results.zip' …` —
 and the local destination directory must already exist or the CLI fails locally
 with `[Errno 2] No such file or directory`.
+
+
+## Seed portability and float64 on GPU (2026-12-15)
+
+- **The same seed samples the same K field only on the same LAPACK build.**
+  `np.linalg.eigh` leaves eigenvector signs to the implementation, so
+  numpy 2.4.6 (Colab image) and 2.5.3 (local) gave opposite signs for some
+  modes of `_eig_1d` and the same seed produced a different random field.
+  Fixed in `_eig_1d` (commit 37b56fd) by canonicalising each sign with
+  `sign(phi @ w)`, `w = np.random.default_rng(12345).standard_normal(n)`.
+  Runs before that commit reproduce per-scenario only on the Colab numpy 2.4.6
+  image; their aggregate statistics are unaffected (same prior distribution).
+- **float64 is not CPU-only.** The 2001 twin runs at 0.46 s/scenario in float64
+  on an L4, 0.93 s/scenario on a T4, and 17.6 s/scenario on local CPU float64.
+  A 2048-scenario GPU float64 certificate therefore costs ~32 min on a T4
+  (or ~16 min on an L4 if it provisions; L4 had 503s too).
+- Same instruction, two precisions, same seeds: local CPU float64 and Colab
+  T4 float64 agreed to 13 decimals after the sign fix, which is the check to
+  run before trusting any cross-machine seed comparison.

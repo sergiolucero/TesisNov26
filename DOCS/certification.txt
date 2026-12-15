@@ -436,3 +436,46 @@ Two gotchas this earned:
   * the float64 cross-check of the nominal 0.9844 certificate ran fleet-free on
     CPU (n=512, seeds 612352-612863, 17.6 s/scenario, ~2.5 h): 0.9883
     [0.9747, 0.9946], mean J 757 616 vs 757 597 float32 (2.5e-5 relative).
+
+THREE GPU FOLLOW-UPS, AND A REPRODUCIBILITY BUG THEY CAUGHT (2026-12-15)
+========================================================================
+1. JOINT HYDRAULIC SHIFTS (SCRIPTS/_joint_spec.json; same policy, fixed q):
+     grad_lo + k0_lo        0.9648 [0.9451,0.9776]  (n=512)   757 993 J
+     grad_lo + sigma_hi     0.8618 [0.8462,0.8761]  (n=2048)  758 307 J
+     k0_lo  + sigma_hi      0.8765 [0.8615,0.8900]  (n=2048)  758 236 J
+     all three              0.9111 [0.8980,0.9227]  (n=2048)  758 119 J
+   seeds 625152-625663 (n=512 sweep) and 625664-627711 (n=2048 refill).
+   Verdict revision: stage O-6 is met for every ONE-KNOB shift, but two pairs
+   of hydraulic knobs fall BELOW the 0.90 robustness floor.  The interaction is
+   non-additive and non-monotone (grad_lo+k0_lo beats either alone); cost stays
+   flat (+0.1%) so it is purely a failure-probability effect.
+
+2. ONE POLICY FOR BOTH PRIORS:
+   the halved-gradient-optimised policy (pinned layout, 126.56 m3/d) scored on
+   the NOMINAL prior, seeds 627712-629759, n=2048:
+     0.9878 [0.9820, 0.9917], mean J 828 475
+   against 0.9771 on the shifted prior.  A single policy clears 0.94 on both
+   priors at +18% water / +9.4% cost on the nominal one (the nominal-optimal
+   policy fails the shifted prior at 0.9287).
+
+3. GPU FLOAT64 + THE EIGENVECTOR-SIGN BUG:
+   L4 float64 runs the 2001 twin at 0.46 s/scenario (T4 float64 0.93, local
+   CPU float64 17.6).  A 512-scenario L4 float64 run on the SAME seeds as the
+   local CPU float64 re-score (612352-612863) gave 0.9766 / J 757 603 versus
+   the CPU's 0.9883 / J 757 616, with per-scenario G differences up to 1.7.
+   Not precision: CPU f32 == CPU f64 locally, Colab CPU f64 == Colab CUDA f64,
+   but local vs Colab differed.  Cause: np.linalg.eigh's eigenvector sign is
+   LAPACK-dependent and numpy 2.5.3 (local) / 2.4.6 (Colab) disagree, so the
+   same seed sampled a DIFFERENT K field via _eig_1d.  All aggregate results
+   remain valid (i.i.d. symmetric coefficients: same distribution); seed
+   portability was broken.
+   FIX: commit 37b56fd, _eig_1d signs canonicalised by sign(phi @ w) with
+   w = default_rng(12345).standard_normal(n); test tests/test_kl3d_reproducibility.py.
+   After the fix local and Colab float64 agree to 13 decimals
+   (G = -0.9613044628615665 / -0.9613044628615629 seed 612423).
+
+4. CANONICAL GPU FLOAT64 CERTIFICATE (T4, post-fix code, fresh seeds
+   629760-631807, n=2048):
+      0.9790 (2005/2048) [0.9718, 0.9844], mean J 757 513, 0.925 s/scenario
+   exclusions 0.94; overlaps the float32 certificate 0.9844 [0.9780, 0.9889].
+   The float32-only caveat is now closed with a full-length float64 GPU run.

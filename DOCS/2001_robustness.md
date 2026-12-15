@@ -48,10 +48,13 @@ they were refilled at n = 2048 on fresh seeds.
 
 ## What this says
 
-1. **The robustness gate is met, and the policy is not fragile.** Ten one-knob
-   shifts, none below 0.92, cost essentially unchanged except where the source
-   itself changes (which moves the objective by design, and never more than
-   14.5%). The remediation plan is not a property of the nominal prior.
+1. **Under every ONE-KNOB shift the robustness gate is met, and the policy is
+   not fragile.** Ten one-knob shifts, none below 0.92, cost essentially
+   unchanged except where the source itself changes (which moves the objective
+   by design, and never more than 14.5%). The remediation plan is not a property
+   of the nominal prior. **But this does not survive combining the knobs** ---
+   two-knob hydraulic pairs fall to 0.86-0.88, below the 0.90 floor (see
+   "Joint shifts" below).
 
 2. **It is not invulnerable either, and the two knobs that hurt are the
    hydraulic ones.** Halving the gradient (0.001 -> 0.0005) or cutting
@@ -67,7 +70,8 @@ they were refilled at n = 2048 on fresh seeds.
    a reader takes the 0.94 gate as unconditional, the honest statement is that
    the policy is certified for the prior it was optimised on and robust, not
    certified, under the two hydraulic shifts that matter most. What it costs to
-   buy the gate back is measured in the next section.
+   buy the gate back is measured in the next section. A single policy that
+   clears 0.94 on BOTH priors does exist (the re-optimised one, below).
 
 4. **The cost columns also validate the accounting.** Shifting the source
    strength or duration moves mean J by ~10-14% in the obvious direction with
@@ -142,19 +146,103 @@ not used anywhere; any shifted-prior experiment must carry the run's own
 `wells`, and `--pin-wells-json` exists so that the fixed-layout comparison is
 itself possible.
 
-## The float64 re-score of the nominal certificate
+## Joint shifts: the one-at-a-time sweep was optimistic
 
-The 0.9844 certificate is T4 float32 only (A100 quota). A fleet-free CPU float64
-re-score of the same policy ran locally (`certify_gpu.py --card local --dtype
-float64 --scenarios 512 --jobs c2001_m256_t4 --seed0 612352`, ~2.5 h at 17.6
-s/scenario):
+The ten-knob sweep moved one knob at a time. The three knobs that hurt
+(`grad_lo`, `k0_lo`, `sigma_hi`) are all hydraulic, so their combinations were
+tested next (`SCRIPTS/_joint_spec.json`, same policy q held fixed, same grid /
+wells / lattice / cost), first at n = 512 (seeds 625152-625663) and then the
+surprising ones refilled at n = 2048 (seeds 625664-627711):
+
+| joint shift | n = 512 | n = 2048 | Wilson (n=2048) | J | vs 0.90 floor |
+|---|---|---|---|---|---|
+| grad_lo + k0_lo | 0.9648 | (not refilled) | --- | 757 993 | CLEARS, unexpectedly high |
+| grad_lo + sigma_hi | 0.8340 | **0.8618** | [0.8462, 0.8761] | 758 307 | **BELOW** |
+| k0_lo + sigma_hi | 0.8691 | **0.8765** | [0.8615, 0.8900] | 758 236 | **BELOW** |
+| all three | 0.8945 | **0.9111** | [0.8980, 0.9227] | 758 119 | point clears, bound straddles |
+
+The interactions are strongly non-additive and not monotone in the number of
+knobs: `grad_lo + k0_lo` is *better* than either alone (0.965 vs 0.929/0.931),
+while either pair containing `sigma_hi` collapses to 0.86-0.88 and the triple
+comes back up to 0.911. Cost is flat to 0.1% in every case, so this is purely a
+failure-probability effect: higher heterogeneity plus slower flushing makes
+hard realizations cross the compliance limit.
+
+**Revision of the stage O-6 verdict:** the robustness floor is met for every
+single-knob shift, but NOT for two-knob combinations of the hydraulic knobs
+(0.8618 and 0.8765, both Wilson intervals wholly below 0.90). The policy is
+robust to one prior perturbation at a time; it is not robust to a joint
+hydraulic prior shift. Whether such a joint shift counts as the "moderate
+distribution shift" of the gate is a definition call; reported as measured, the
+honest sentence is "robust to any one knob, not to the hydraulic pairs".
+
+## One policy for both priors?
+
+The re-optimised pinned-layout policy of the previous section (q sum 126.56
+m3/d, trained ON the grad = 0.0005 prior) was also scored on the NOMINAL prior
+(job `gradlo_pin_on_nominal`, seeds 627712-629759, n = 2048):
+
+    nominal prior  : reliability 0.9878 [0.9820, 0.9917], mean J 828 475
+    halved-gradient: reliability 0.9771 [0.9696, 0.9827], mean J 829 007
+
+So this single policy clears 0.94 on both priors, with the nominal-optimal
+policy (107.11 m3/d, 0.9844 on nominal) failing the shifted one (0.9287). The
+price of a policy that is compliant under either prior is +18% water and +9.4%
+cost on the nominal prior. Note it does NOT automatically cover the joint
+shifts above; those were not re-tested with it.
+
+## The float64 re-score, a GPU test, and the reproducibility bug it caught
+
+The 0.9844 certificate is T4 float32 only (A100 quota-blocked). A fleet-free CPU
+float64 re-score of the same policy (`--card local --dtype float64 --scenarios
+512 --seed0 612352`, ~2.5 h at 17.6 s/scenario) gave
 
     reliability 0.9883 (506/512), Wilson [0.9747, 0.9946], mean J 757 616
 
-against the float32 certificate's mean J 757 597 (difference 2.5e-5) and
-reliability 0.9844 on its own seeds. The two precisions agree to within the
-sampling error, closing the one-card/one-precision caveat as far as a 512-scenario
-CPU run can; the seed block 612352-612863 happens to overlap the first 512
-seeds of the rejected m=128 certificate (a different policy), which still leaves
-both numbers valid but makes the pair only an independent-seed check, not a
-paired one.
+against the float32 certificate's 757 597 (+2.5e-5). Then an L4/T4 float64 test
+of the SAME 512 seeds came back **0.9766 (500/512), mean J 757 603**, with ten
+per-scenario compliance flips and per-scenario G differences up to 1.7 mg/L.
+That looked like a precision problem, and it was not:
+
+* CPU float32 and CPU float64 on the local machine agreed per scenario
+  (G = -0.74428 vs -0.74422 for seed 612423);
+* on the Colab VM, CPU float64 and CUDA float64 agreed exactly
+  (G = +0.891692 both);
+* but local CPU float64 and Colab CPU float64 DISAGREED (+0.8917 vs -0.7442).
+
+The cause: `np.linalg.eigh` leaves the sign of an eigenvector arbitrary, and
+numpy 2.5.3 (local) and numpy 2.4.6 (the Colab image) return opposite signs
+for some 1D modes. `_eig_1d` passed those signs into the KL expansion, so the
+same seed sampled a *different random field* on the two machines. (The
+eigenvalues, and every coefficient drawn from the RNG, were identical across
+versions; the distribution of fields is unchanged because the coefficients are
+i.i.d. symmetric -- which is why every aggregate result above, and all the
+certificates, remain valid; only seed-to-seed reproduction was broken.)
+
+**Fix** (commit `37b56fd`, test `tests/test_kl3d_reproducibility.py`):
+`_eig_1d` now fixes each mode's sign with a deterministic asymmetric
+functional, `sign(phi @ w)` where `w = default_rng(12345).standard_normal(n)`
+(an entry- or max-abs-based sign rule is not usable because Neumann cosine
+modes tie). After the fix the local and Colab fields agree to 1e-13, and a
+2-scenario float64 check matches to 13 decimals:
+
+    local  G = [-0.9613044628615665, -0.9643824814561797]
+    colab  G = [-0.9613044628615629, -0.9643824814561783]
+
+Pre-fix certificates and sweeps were produced on the same Colab numpy 2.4.6
+environment and are mutually consistent; their seeds just no longer reproduce
+byte-for-byte on a machine with a different LAPACK.
+
+## A canonical GPU float64 certificate
+
+With the sign fix pinned, the m_train = 256 policy was re-certified in float64
+on a T4 (the L4 measured 0.46 s/scenario float64; T4 float64 0.93 s/scenario),
+n = 2048 on fresh seeds 629760-631807, output
+`out3d_colab/certify_f64_gpu/`:
+
+    reliability 0.9790 (2005/2048), Wilson [0.9718, 0.9844], mean J 757 513
+
+It excludes the 0.94 gate and sits within sampling error of the float32
+certificate 0.9844 [0.9780, 0.9889] (different scenario draws; intervals
+overlap). The float32-only caveat is now closed with a full-length GPU float64
+certificate.

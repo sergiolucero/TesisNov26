@@ -1,0 +1,98 @@
+\section{Reproducibility, seed bands and notation}
+\label{sec:appendix}
+
+\subsection{Seed bands}
+
+Table~\ref{tab:seedbands} lists the scenario seed bands used for the
+certificates and robustness tests. A band is used once; certification draws are
+disjoint from training, test and every earlier certificate.
+
+\begin{table}[h]
+\centering
+\caption{Seed bands used in this article. Training and test bands are given as
+ranges; all certification bands are fresh held-out draws of $n=2048$ unless
+noted.}
+\label{tab:seedbands}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+job & band & $n$ & source \\
+\midrule
+2-D training / test & $1000+$ / $500000+$ & 100 / 40 & Results.md \\
+3-D paper-grid training / test & $1000+$ / $500000+$ & 64 / 128 & 3D\_results.md \\
+3-D certification (two cards) & $600000+$ & 1024 per card & certification.txt \\
+2001 ladder (uniform rungs) & $604096$--$608192$ & 2048 / 5120 & 2001\_capacity.txt \\
+2001 $M_{\text{train}}=256$ & $609216$--$611263$ & 2048 & certification.txt \\
+2001 replica & $614400$--$616447$ & 2048 & 2001\_replica.md \\
+replica training / test & $9000+$ / $700000+$ & 256 / 128 & 2001\_replica.md \\
+O-6 prior shifts & $616448$--$616959$ & 512 & 2001\_robustness.md \\
+O-6 refills & $616960$--$619007$ & 2048 & 2001\_robustness.md \\
+shifted-prior re-opt. (pinned) & $621056$--$623103$ & 2048 & 2001\_robustness.md \\
+shifted-prior re-opt. (free) & $623104$--$625151$ & 2048 & 2001\_robustness.md \\
+discarded nominal-well run & $619008$--$621055$ & 2048 & invalid, discarded \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Artifact map and commands}
+
+Each certificate is rebuilt from the three files a run writes
+(\texttt{run\_config.json}, \texttt{policy.json}, \texttt{metrics.json}) by the
+committed certifier; no number is retyped from a log. Representative commands
+are:
+\begin{itemize}[leftmargin=1.6em,itemsep=2pt]
+\item 1-D PINN seed sweep, with the hard-BC PINN as the arm:
+\begin{flushleft}\ttfamily\footnotesize
+python SCRIPTS/seed\_sweep.py --seeds 0-4 \\
+\quad --outdir runs/sweeps/baseline\_n5 \\
+\quad -- python SCRIPTS/solve\_1d\_pinn.py --hard-bc --eps 1e-3 \\
+\quad\quad --adam-steps 10000 --lbfgs-steps 250 --outdir \{outdir\}
+\end{flushleft}
+\item 3-D certificate:
+\begin{flushleft}\ttfamily\footnotesize
+python SCRIPTS/certify\_gpu.py --card t4 --seed0 609216 \\
+\quad --scenarios 2048 --jobs c2001\_m256\_t4
+\end{flushleft}
+\item 2001 capacity ladder: \texttt{SCRIPTS/certify\_gpu.py} with the committed
+      2001 specs; re-merge with
+      \begin{flushleft}\ttfamily\footnotesize
+python SCRIPTS/certify\_all.py --remerge
+\end{flushleft}
+      (no simulation).
+\item On-disk diagnostics:
+\begin{flushleft}\ttfamily\footnotesize
+python SCRIPTS/plot\_run\_diagnostics.py \\
+\quad --run out3d\_colab/run\_2001\_m256\_b1 \\
+\quad --driver-log out3d\_colab/m256b1.driver.log --no-movie
+\end{flushleft}
+\item Build: \texttt{cd ARTICLE2 \&\& make check} (latexmk, 0 undefined
+      references/citations, no overfull hbox over 10\,pt).
+\end{itemize}
+
+\subsection{Notation}
+
+\begin{table}[h]
+\centering
+\caption{Principal symbols.}
+\label{tab:notation}
+\footnotesize
+\begin{tabular}{@{}ll@{}}
+\toprule
+symbol & meaning \\
+\midrule
+$\Omega$, $h$, $K$, $\phi$ & domain, hydraulic head, conductivity, porosity \\
+$\vv$, $\DD$, $R$, $\lambda$ & pore velocity, dispersion tensor, retardation, decay \\
+$C$, $C_{\text{reg}}$, $C_0$ & concentration, compliance limit, initial field \\
+$S_b$, $W_b$, $\delta_\varepsilon$ & source, background recharge, regularised well kernel \\
+$\qq$, $q_{\max}$, $Q_{\max}$, $\mathcal{Q}_{\text{ad}}$ & rates, per-well and total limits, admissible set \\
+$G$, $H$, $\tau_c$ & compliance violation, head violation, cleanup time \\
+$J$, $F$ & four-term scenario cost, penalised stochastic objective \\
+$\mathcal{M}_c$ & compliance monitoring set \\
+$\Cvar_\alpha$, $\rho_g$ & conditional value-at-risk, hinge penalty \\
+$\omega$, $\Theta$, $M$ & scenario, probability space, archive size \\
+$u_\theta$, $\theta$, $\mathcal{R}_\theta$ & PINN field, weights, PDE residual \\
+$\Lpde$, $\Lic$, $\Lbc$, $\Ldata$ & loss components \\
+\bottomrule
+\end{tabular}
+\end{table}

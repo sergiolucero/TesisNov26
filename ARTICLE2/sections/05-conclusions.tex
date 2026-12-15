@@ -1,0 +1,157 @@
+\section{Conclusions and references}
+\label{sec:conclusions}
+
+\subsection{What is established}
+
+Six statements survive the fresh-sample audits of \S\ref{sec:results}; each is
+stated with the evidence class that supports it.
+
+\begin{enumerate}[leftmargin=1.6em,itemsep=3pt]
+\item \textbf{The stochastic problem is well posed and non-vacuous only with
+the right monitoring geometry.} With the twelve-point lattice over the plume
+footprint, the 2001 problem has no feasible do-nothing policy (unpumped
+reliability $0.1016$, expected cost $149\,874$) and a pumping policy that
+reaches compliance; with the original single monitor at $x=185$\,m the
+do-nothing policy complied. A chance constraint is only as meaningful as the
+set of locations at which it is evaluated.
+
+\item \textbf{The cheapest certifiably compliant design found extracts
+$107.11$~\mthree{} and achieves reliability $0.9844$ on fresh held-out
+scenarios} ($n=2048$, Wilson $[0.9780,0.9889]$, mean $J=757\,597$). The
+other concentrated rungs ($76.17$, $85.94$) and the uniform rungs at $90$,
+$112.5$, $135$ and $180$~\mthree{} are certifiably non-compliant (the Wilson
+upper bound is below $0.94$); the full-capacity $200$~\mthree{} uniform design
+straddles the gate ($0.9463$, $[0.9398,0.9521]$), indistinguishable from it;
+the pre-registered $137.50$~\mthree{} replica also certifies, at $0.9873$. Adjacent rungs separate in
+two-proportion tests except $76.17\to85.94$ ($p=0.509$): ``how much water does
+this plume need?'' is a statement about a family of designs, and placement is
+a competing axis to capacity.
+
+\item \textbf{Training-archive size is not a dose--response curve.} On the 2001
+problem the certified reliability for $M_{\text{train}}=64,128,256$ is
+$0.8975$, $0.8911$ and $0.9844$; the discriminating variable is the training
+CVaR at the stopping point, not $M$. The mechanism of the $M=64$ failure is
+SAA overfitting of the chance constraint (train reliability $0.9688$ against
+test $0.8984$, train CVaR $+0.070$ against test $+1.41$\,mg\,L$^{-1}$); the
+$M=256$ fix collapses the CVaR gap by a factor of fifteen. A pre-registered
+replica on a disjoint archive certifies at $0.9873$ ($2022/2048$,
+$[0.9815,0.9913]$), so the recipe reproduces but the cost does not: the
+reduced 1-start/140-evaluation replica extracts $137.5$~\mthree{} ($+28\%$
+water, $+14\%$ objective) and its training CVaR sits on the hinge, so the
+hinge diagnostic has no positive predictive value.
+
+\item \textbf{Certification is a sample-size statement, and the two statistics
+of the problem transport differently.} At $n=128$ the Wilson half-width is
+$\pm5$ points, twice the margin the $0.94$ gate tests; three published claims
+changed when 2000 fresh scenarios replaced 128, and the first row whose gate is
+rejected with confidence (\texttt{size\_mid}, $0.9204$, upper bound $0.9314$)
+was a policy whose small-sample readings moved $0.833\to0.930\to0.9204$. On
+three disjoint 400-scenario draws the same 2-D policy holds cost to $0.02\%$
+and reliability to $0.003$, while its CVaR-5\% tail moves by a factor of $2.4$
+($+0.616$, $+0.254$, $+0.334$) with a spread smaller than the standard error of
+any single value. Certify with reliability and its Wilson interval; quote the
+tail with its standard error and never rank policies by it at affordable sample
+sizes.
+
+\item \textbf{The PINN path is verified in one dimension and fails its gate in
+two.} The hard-BC 1-D PINN reaches median relative $L^2$ error
+$1.61\times10^{-2}$ over five seeds ($1.42\times10^{-2}$ interior), with a
+structural residual floor $1/\varepsilon$ from the inlet ramp and
+seed-to-seed spread of $7$--$12\times$; the coordinate-augmented 1-D FNO
+reaches a $1.99\times10^{-2}$ median at 250 epochs. The 2-D FNO surrogate of
+stage O-5 fails O3 and O6: field relative $L^2$ $4.10$ (requirement $0.05$),
+mean cost error $0.198$ (requirement $0.02$), speedup $15.7\times$ (requirement
+$100\times$), with its two passing metrics resolved only to $1/162=0.6\%$ and
+$0.12\%$ of a multi-thousand-day cleanup. A surrogate is not a forward model
+until it passes the functional-accuracy gate, and the certified three-dimensional
+results of this article come from the finite-volume solver.
+
+\item \textbf{The certified policy meets the robustness floor under ten
+one-knob prior shifts.} No shift falls below $0.92$; the hydraulic knobs
+(gradient $-50\%$: $0.9287$ $[0.9167,0.9391]$; conductivity $-30\%$: $0.9307$
+$[0.9188,0.9409]$; heterogeneity $+30\%$: $0.9448$ $[0.9341,0.9539]$ at
+$n=2048$) sit between the $0.90$ robustness floor and the $0.94$ compliance
+gate, and cost moves by at most $14.5\%$, only when the source budget moves.
+Buying the compliance gate back under the halved gradient costs $18\%$ more
+water at fixed wells or $5\%$ with a movable layout.
+\end{enumerate}
+
+\subsection{Limitations}
+\label{sec:limits}
+
+The evidence is bounded, and the boundary is part of the result. The
+certification covers one aquifer geometry ($200\times100\times20$\,m) and one
+prior family; the prior-shift test moves one knob at a time, so joint shifts
+and the cross-prior check are outside it. The compliance lattice is a stated
+4$\times$3 design over the measured footprint, not an optimised sensor
+network; moving it moves the feasible set. The policy is static (here-and-now)
+and no adaptive or time-varying pumping is tested. Boundary and recharge
+uncertainty are not quantified. The forward model is a linear, saturated,
+single-species flow--transport model; sorption, decay and multiphase effects
+are outside the scope, as is a stochastic boundary. The three-dimensional
+adjoint exists and is verified against differences, but the certified search
+is derivative-free; the adjoint's held-out reliability at small archives was
+below the compass's. The level-3 2001 twin was not produced (infrastructure
+failure, zero artifacts), so no scaling claim is made for the 2001 geometry.
+The tail of $G$ is reported only with its sampling error, and no claim rests on
+a tail rank. Finally, the PINN path is verified in one dimension only; the
+2-D operator failed its gate, and there is no 3-D PINN result.
+
+\subsection{Programme for the PINN path}
+\label{sec:pinn-programme}
+
+The formalism of \S\ref{sec:pinn} and the gate of
+Table~\ref{tab:o5gate} together state exactly what a 3-D physics-informed
+solver must demonstrate before its policies may be certified:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Functional accuracy, not only field accuracy:} on held-out
+scenarios and near the candidate policy, field relative $L^2\le0.05$, mean cost
+error $\le0.02$ and cleanup-time error $\le0.05$, evaluated against exact
+forward records through the same extraction-weighted well kernel and compliance
+lattice that the stochastic program uses.
+\item \textbf{Conservative structure and mass balance:} a residual/loss
+formulation that does not silently violate \eqref{eq:massbalance}, with the
+mass-ledger residual reported per scenario.
+\item \textbf{A test set that resolves the constraint:} a widened held-out set
+near the compliance boundary (the 2001 lattice is the natural test bed), since
+the 2-D gate's two passing metrics were estimated from six constraint-active
+samples.
+\item \textbf{Speedup with a measured denominator:} $\ge100\times$ at
+comparable decision accuracy, which against a $13$\,ms surrogate call requires
+a forward model costing at least $1.32$\,s per scenario --- a regime met by the
+three-dimensional boxes ($93$--$129$\,s per 64-scenario archive), not by the
+$0.15$\,s 2-D solve.
+\item \textbf{Gradients that agree with the reference:} the autodiff gradient
+of the surrogate must match the discrete adjoint of the finite-volume solver to
+the O1 tolerance ($10^{-4}$ in the cost, $10^{-3}$ in the CVaR constraint) at
+the candidate policy, not merely on average.
+\item \textbf{Certification on fresh seeds:} the same disjoint-band criterion
+of \eqref{eq:wilson}; a surrogate policy earns a certificate exactly as a
+finite-volume policy does.
+\end{enumerate}
+The order matters: accuracy gates come before speed, and speed is measured on
+the forward model that is actually being replaced. The 2-D stage O-5 failure is
+a useful template for what not to accept: a surrogate with a four-fold field
+error and a $20\%$ cost error can still agree on a coarse compliance
+probability and drive the optimizer to a safe-by-luck policy.
+
+\subsection{Reproducibility and data availability}
+
+The results are reproducible from the repository at a pinned commit. The
+single reference solver is \texttt{full3D\_colab\_run.py}; the forward
+discretisation is \texttt{physics/fv3d.py}; the stochastic layer is
+\texttt{stoch/} (\texttt{saa.py}, \texttt{saa\_torch.py}, \texttt{chance.py},
+\texttt{objective.py}, \texttt{random\_fields3d.py}); the certifier is
+\texttt{SCRIPTS/certify\_gpu.py} with its committed specs; the one-dimensional
+PINN and FNO are \texttt{SCRIPTS/solve\_1d\_pinn.py} and
+\texttt{SCRIPTS/solve\_1d\_fno.py}; the surrogate gate data are
+\texttt{out/opt/O5/} and \texttt{DOCS/surrogate.md}. The certification ledgers
+are \path{DOCS/certification.txt} and
+\path{DOCS/certification_2001_capacity.txt}; the replica and robustness
+records are \path{DOCS/2001_replica.md} and
+\path{DOCS/2001_robustness.md}; the 2-D results are \path{DOCS/Results.md}.
+Heavy runs are executed on rented Colab GPUs, not on a local machine; the gate
+table, seed bands and launch commands of Appendix~\ref{sec:appendix} are the
+record of how each artifact was produced. Every run stores its configuration,
+policy and metrics, and every certificate can be rebuilt from those three files
+with the committed scripts.

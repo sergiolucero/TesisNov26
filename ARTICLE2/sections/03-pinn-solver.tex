@@ -1,0 +1,373 @@
+\section{Stochastic solver approach using PINNs}
+\label{sec:pinn}
+
+This part states the stochastic solver approach around a physics-informed
+neural network (PINN) forward model, and it states its measured status with
+equal precision. The solver loop is defined in \S\ref{sec:solver-loop}; the
+PINN primitive and its loss are defined in \S\ref{sec:pinn-primitive}; the
+embedding of the PINN in the sample-average chance-constrained program and the
+differentiation paths are given in \S\ref{sec:pinn-saa}; \S\ref{sec:pinn-status}
+reports which parts have passed which gate; \S\ref{sec:pinn-compute} records
+the computational budget. One provenance sentence belongs here rather than in a
+footnote: the certified three-dimensional policies reported in
+\S\ref{sec:results} were produced by the finite-volume solver of
+\S\ref{sec:discretisation}; the PINN path is verified in one dimension, and its
+operator-learning extension fails the two-dimensional O3/O6 gate. The approach
+is therefore stated as a method with an explicit admissibility test, not as a
+claim that a PINN produced the three-dimensional answer.
+
+\subsection{The stochastic solver loop}
+\label{sec:solver-loop}
+
+Let $\omega^1,\dots,\omega^M$ be an archive of $M=M_{\text{train}}$ scenarios
+drawn from the prior and let $\mathcal{F}(\qq,\omega)$ denote the forward map
+that returns the state $(h,C)$ and hence $J$, $G$, $H$ and $\tau_c$ for a
+candidate policy $\qq$. The operational solver has five steps.
+\begin{enumerate}[label=\textbf{(S\arabic*)},leftmargin=2.4em,itemsep=2pt]
+\item \textbf{Draw the archive.} Sample $M$ scenarios (KL coefficients, source
+      strength and duration, and any other uncertain inputs) with a recorded
+      seed range and store the random inputs, not only the resulting fields.
+\item \textbf{Solve the forward problem for a candidate $\qq$.} For each
+      scenario $m$, evaluate $\mathcal{F}(\qq,\omega^m)$ by the reference
+      finite-volume solver---or, when the PINN path is being tested, by the
+      PINN of \S\ref{sec:pinn-primitive}---and record $J_m$, $G_m$, $H_m$,
+      $\tau_{c,m}$ and the mass-balance residual.
+\item \textbf{Evaluate the risk-averse sample objective.} Form
+      \begin{equation}
+      \label{eq:saa-cvar}
+      \widehat{F}_M(\qq)
+      =\frac{1}{M}\sum_{m=1}^{M}J(\qq,\omega^m)
+      +\rho_g\Bigl[\Cvar_\alpha^M\bigl(G(\qq,\cdot)\bigr)\Bigr]_+^2
+      +\rho_h\Bigl[\Cvar_{\alpha_h}^M\bigl(-H(\qq,\cdot)\bigr)\Bigr]_+^2,
+      \end{equation}
+      using the empirical CVaR of \eqref{eq:cvarM}, and accept or reject the
+      candidate by the optimizer of \S\ref{sec:algorithms}.
+\item \textbf{Score on an independent test archive.} Re-evaluate the returned
+      policy on $M_{\text{test}}$ fresh scenarios; report the objective gap and
+      the test reliability.
+\item \textbf{Certify on a fresh held-out band.} Re-score the policy on a
+      further disjoint set of $n\ge2048$ scenarios with the independent
+      certifier and report reliability with its Wilson interval
+      \eqref{eq:wilson}; a policy that only straddles the gate is not certified.
+\end{enumerate}
+The split into training, test and certification scenarios is the difference
+between a number a run reports and a number an aquifer has to honour: the
+archive the optimizer saw is not evidence about the policy.
+
+\subsection{The PINN primitive}
+\label{sec:pinn-primitive}
+
+In the one-dimensional sandbox of \eqref{eq:ade_nd}, let
+$u_\theta(\xi,\tau)$ be a feed-forward multilayer perceptron with $\tanh$
+hidden activations and a sigmoid output so that $u_\theta\in(0,1)$. The PDE
+residual is evaluated by automatic differentiation,
+\begin{equation}
+\label{eq:pinn-residual}
+\mathcal{R}_\theta(\xi,\tau)
+=\pdd{u_\theta}{\tau}+\pdd{u_\theta}{\xi}
+-\frac{1}{\mathrm{Pe}}\pddt{u_\theta}{\xi},
+\end{equation}
+and the composite loss is
+\begin{equation}
+\label{eq:pinn-loss}
+\mathcal{L}(\theta)=
+\lambda_{\text{PDE}}\,\Lpde(\theta)
++\lambda_{\text{IC}}\,\Lic(\theta)
++\lambda_{\text{BC}}\,\Lbc(\theta)
++\lambda_{\text{data}}\,\Ldata(\theta),
+\end{equation}
+with the PDE term averaged over $N_f$ collocation points drawn uniformly in
+$(0,1)\times(0,\tau_{\max})$, the initial and boundary terms over $N_{\text{ic}}$
+and $N_{\text{bc}}$ points, and $\lambda_{\text{data}}=0$ for the pure-physics
+baseline. With soft boundary penalties the residual and the boundary data
+compete for gradient budget. The verified formulation therefore imposes the
+initial and outlet conditions architecturally through
+\begin{equation}
+\label{eq:hardbc}
+u_\theta(\xi,\tau)=(1-\xi)\,s(\tau)
++\xi(1-\xi)\,s(\tau)\,\mathrm{NN}_\theta(\xi,\tau),
+\qquad
+s(\tau)=1-e^{-\tau/\varepsilon},\qquad \varepsilon=10^{-3},
+\end{equation}
+so $u_\theta(\xi,0)=0$ and $u_\theta(1,\tau)=0$ hold identically, while the
+inlet condition is approached through the ramp $s(\tau)$. The ramp has a
+structural consequence for diagnostics:
+\begin{equation}
+\label{eq:residual-floor}
+\max_{\xi,\tau}\bigl|\mathcal{R}_\theta\bigr|
+\;\gtrsim\;\frac{1}{\varepsilon},
+\end{equation}
+because $s'(0)=1/\varepsilon$, independently of the network weights. Measured
+at the entrance corner, $|\mathcal{R}|$ equals $1/\varepsilon$ to three digits
+at initialization and after training, for every seed. A pointwise residual
+maximum is therefore a property of the ansatz, not a training failure, and
+band-limited errors (full grid, interior $\Omega_{\text{int}}$, inlet layer)
+are reported instead. The ramp constant $\varepsilon=10^{-3}$ was selected
+because $10^{-4}$ is unstable near $\tau=0$.
+
+\begin{proposition}[residual floor of the hard-BC ansatz]
+For the ansatz \eqref{eq:hardbc} with $s(\tau)=1-e^{-\tau/\varepsilon}$ and any
+weights $\theta$, at the entrance corner the time derivative of the inlet ramp
+term contributes $s'(0)=1/\varepsilon$ to the residual, so
+$|\mathcal{R}_\theta(0,0)|\gtrsim1/\varepsilon$ independently of the
+optimization.
+\end{proposition}
+
+Training runs Adam for $10^4$--$2\times10^4$ iterations with collocation points
+re-sampled each step, followed by a short L-BFGS polish. The error metric is
+the relative $L^2$ norm on a fixed $256\times256$ test grid, reported as the
+median over $N\ge5$ seeds together with the interquartile range: at fixed
+hyperparameters the metric spans more than an order of magnitude across seeds,
+so a single run can invert the sign of a real effect.
+
+\paragraph{From the primitive to a scenario solver.}
+To replace the finite-volume solver inside step \textbf{(S2)}, the network
+must take the realisation $\omega$ as input as well as $(\xx,t)$: either by
+concatenating the KL coefficients (or the conductivity at the collocation
+points) to the input, which makes it a parametric PINN, or by learning the
+solution operator directly, as a Fourier neural operator (FNO)
+\citep{li2021fno,kovachki2023neural} or a DeepONet
+\citep{lu2021deeponet}. Physics-informed training in more than one dimension
+adds the screened-well sink, the dispersion tensor and the boundary conditions
+to the residual; the conservative structure of \eqref{eq:transport} argues for
+a conservative or finite-volume PINN formulation \citep{jagtap2020xpinn}, and
+gradient balancing and spectral bias are the known pathologies
+\citep{wang2021gradient,krishnapriyan2021failure,karniadakis2021piml}. The
+functional that enters the stochastic program is not the field: it is the
+triple $(J,G,\tau_c)$ read through the extraction-weighted well kernel, the
+compliance lattice and the running maximum. A surrogate can have a small field
+error and still get the cost wrong; the surrogate's cost model must therefore
+be validated against exact forward records, not only its field
+(\S\ref{sec:pinn-status}).
+
+\subsection{Embedding the PINN in the stochastic program}
+\label{sec:pinn-saa}
+
+With a PINN forward map $\mathcal{F}_\theta$ the SAA problem becomes
+\begin{equation}
+\label{eq:pinn-saa}
+\min_{\qq\in\mathcal{Q}_{\text{ad}}}\ 
+\widehat{F}_M^{\,\theta}(\qq)
+=\frac{1}{M}\sum_{m=1}^{M}J\bigl(\qq,\omega^m;\mathcal{F}_\theta\bigr)
++\rho_g\Bigl[\Cvar_\alpha^M\bigl(G(\qq,\cdot;\mathcal{F}_\theta)\bigr)\Bigr]_+^2
++\rho_h\Bigl[\Cvar_{\alpha_h}^M\bigl(-H(\qq,\cdot;\mathcal{F}_\theta)\bigr)\Bigr]_+^2 .
+\end{equation}
+Three differentiation paths connect it to the optimizer.
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Discrete adjoint of the reference solver.} For the finite-volume
+model, \eqref{eq:adjoint} gives $\partial(J,G)/\partial q_i$ for the cost of
+one backward sweep; verified against central differences to $10^{-4}$ in the
+cost and $10^{-3}$ in the CVaR constraint. It is available for the operational
+solver and is not the gradient used by the certified 3-D search (the compass
+search takes no gradient).
+\item \textbf{Automatic differentiation through the network.} A trained
+$\mathcal{F}_\theta$ is differentiable in its parameters and, if the scenario
+parameters enter as inputs, in those inputs; the derivative of the objective
+with respect to $\qq$ then passes through the cost readout. This is exact for
+the frozen network but differentiates the network, not the PDE, so it is only
+as trustworthy as the network's functional error on the active constraint.
+\item \textbf{Derivative-free search on the penalised objective.} The
+operational pattern search of \S\ref{sec:algorithms} needs only the scalar
+$\widehat{F}_M$ and tolerates the noise of a finite archive and of a
+surrogate; it is the method that produced every certified policy in this
+article.
+\end{enumerate}
+
+Figure~\ref{fig:solver-loop} summarises the loop with the PINN as one of two
+interchangeable forward paths. The gate sits between the path and the
+certification, not around it: a surrogate must pass O3 (field, cost and
+cleanup-time accuracy on held-out scenarios near the constraint) and O6
+(speedup at comparable decision accuracy) before its policy enters step
+\textbf{(S5)}.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  node distance=7mm and 9mm,
+  box/.style={draw, rounded corners=2pt, align=center, font=\footnotesize,
+              minimum height=9mm, inner sep=4pt},
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  gbox/.style={box, dashed}
+]
+\node[box] (arch) {Scenario archive $M_{\text{train}}$\\KL + sources + prior};
+\node[box, right=of arch] (fwd) {Forward model $\mathcal{F}(\qq,\omega)$\\FV reference \quad|\quad PINN / FNO};
+\node[box, right=of fwd] (risk) {Cost $J$, violation $G,H$\\empirical CVaR};
+\node[box, below=of risk] (opt) {Optimizer over $\qq\in\mathcal{Q}_{\text{ad}}$\\pattern search};
+\node[box, left=of opt] (test) {Test archive\\$M_{\text{test}}$};
+\node[gbox, left=of test] (cert) {Certification\\$n\ge2048$ fresh seeds\\Wilson interval};
+\draw[arr] (arch) -- (fwd);
+\draw[arr] (fwd) -- (risk);
+\draw[arr] (risk) -- (opt);
+\draw[arr] (opt) -- (test);
+\draw[arr] (test) -- (cert);
+\draw[arr, dashed] (opt.north west) -- ++(-4mm,4mm) |- ($(fwd.south)+(0,-2mm)$)
+   node[pos=0.55, below, font=\scriptsize] {candidate $\qq$};
+\node[gbox, below=of opt, font=\scriptsize] (gate) {gates O0--O7 before any claim};
+\draw[arr, dashed] (gate) -- (opt);
+\end{tikzpicture}
+\caption{The stochastic solver loop of \S\ref{sec:solver-loop}. The forward
+model can be the finite-volume reference or a physics-informed surrogate; a
+policy exists only after steps \textbf{(S4)} and \textbf{(S5)} on disjoint
+scenario sets. Gates O0--O7 apply to whichever forward path is used.}
+\label{fig:solver-loop}
+\end{figure}
+
+\subsection{Measured status of the PINN path}
+\label{sec:pinn-status}
+
+Table~\ref{tab:pinn-status} states what has been demonstrated and at which
+dimension. Nothing in it is implied by the preceding formalism.
+
+\begin{table}[t]
+\centering
+\caption{Status of the physics-informed and operator-learning forward models.
+``Gate'' names the acceptance test that applies (O3/O6 for a surrogate, or the
+sandbox accuracy target); a dash means no gate of this article has been
+applied at that level. Source: \texttt{TEX/formulation.tex},
+\texttt{DOCS/Conclusions.md}, \texttt{DOCS/surrogate.md}.}
+\label{tab:pinn-status}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\textwidth}{@{}p{2.6cm}p{1.7cm}X l@{}}
+\toprule
+method & dimension & result & verdict \\
+\midrule
+PINN, hard BC ($\varepsilon=10^{-3}$) & 1-D primitive &
+median rel $L^2$ $1.61\times10^{-2}$ full grid, $1.42\times10^{-2}$ interior;
+IQR $2.18\times10^{-2}$, spread $7.0\times$; 5 seeds &
+verified primitive, accuracy target not met at median \\
+FNO, coordinate channels & 1-D operator &
+5-seed median $1.99\times10^{-2}$ at 250 epochs (best seed $1.46\times10^{-2}$);
+120 epochs median $3.02\times10^{-2}$ &
+learns the front; not a scenario solver \\
+FNO, original (constant inputs) & 1-D operator &
+rel $L^2$ $0.973$; output spatial std $\approx2\times10^{-10}$ &
+structurally incapable; fixed \\
+FNO surrogate, stage O-5 & 2-D transport &
+field $4.10$ (req $\le0.05$); cost error $0.198$ (req $\le0.02$); speedup
+$15.7\times$ (req $\ge100\times$) & \textbf{O3 and O6 failed} \\
+PINN & 3-D stochastic solver & not run & no result; certificates from FV \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three details make the table readable. First, the one-dimensional
+target $10^{-2}$ is a sanity threshold for the core architecture and loss, not
+a competitive accuracy claim; the median over five seeds ($1.61\times10^{-2}$)
+does not reach it even though the best seed does ($1.17\times10^{-2}$). Second,
+the original FNO's failure was structural, not a training shortfall: its input
+was a spatially constant pair $(v,D)$ broadcast over the grid, so every
+spectral layer multiplied only the DC mode and the output was constant (spatial
+standard deviation $\approx2\times10^{-10}$, profile-only relative $L^2$ equal
+to $1.000$). Appending the normalized coordinates $(\xi,\tau)$ as input channels
+removed the defect, and the corrected operator reaches a five-seed median
+$1.99\times10^{-2}$ at 250 epochs, 11 times better than the mean-field
+baseline $0.221$. Third, and decisive for the stochastic solver, the
+two-dimensional FNO surrogate of stage O-5 failed its gate:
+
+\begin{table}[t]
+\centering
+\caption{Stage O-5 operator gate on the two-dimensional benchmark. Train: 20
+scenarios $\times$ 31 rate vectors $=620$ forward solves (118\,s of FV). Test:
+6 different scenarios $\times$ 27 different rate vectors $=162$ samples.
+Surrogate: 110 epochs, width 32, 4 spectral layers, modes $12\times8$, about
+2\,h on CPU; validation loss $0.134\to0.0447$ and still falling. Source:
+\texttt{DOCS/surrogate.md}.}
+\label{tab:o5gate}
+\footnotesize
+\begin{tabular}{@{}llll@{}}
+\toprule
+quantity (gate) & requirement & measured & pass \\
+\midrule
+field relative $L^2$ (final field) & $\le0.05$ & $4.10$ & no \\
+mean cost error & $\le0.02$ & $0.198$ & no \\
+cleanup-time error & $\le0.05$ & $0.0012$ & yes (coarse) \\
+compliance-probability error & $\le0.01$ & $0.000$ & yes (coarse) \\
+surrogate speedup & $\ge100\times$ & $15.7\times$ & no \\
+head margin error (not a gate item) & --- & $0.081$\,m & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The two passing rows of Table~\ref{tab:o5gate} are weak evidence, not evidence
+of quality. The compliance-probability error is exactly zero because the
+surrogate and the finite-volume solver agree on every sample: both score
+$p=0.9630$, the same six of 162 test samples violate and the same 156 do not.
+That is one draw of the tail of resolution $1/162=0.6\%$, so a surrogate that
+missed one violation would still read $0.6\%$. The cleanup-time error of
+$0.12\%$ is relative to cleanup times of thousands of days and therefore a
+fraction of the $182.5$\,d recording interval. The two failing rows carry the
+decision: a cost error of $20\%$ is induced by a field error of $4.10$, and the
+error becomes decision error through the squared hinge of \eqref{eq:hinge}. The
+surrogate-optimised policy is a practical warning: automatic differentiation
+through the surrogate drives every well to the capacity cap
+($\sum q=200$~\mthree) with an objective of $7.29\times10^7$ because a four-fold
+field error is amplified by $\rho_g=10^6$; re-scored with the finite-volume
+model, that policy is perfectly reliable ($1.000$) and $70\%$ more expensive
+(mean $J=1.095\times10^6$ against $6.45\times10^5$ for the certified
+$M_{\text{train}}=64$ policy). It is safe by luck, not by skill.
+
+The speedup gate has a simple arithmetic that is worth stating because it
+identifies what a surrogate has to beat: the median surrogate call is
+$13.2$\,ms, so $100\times$ requires a forward model that costs at least
+$1.32$\,s per scenario. The two-dimensional $0.15$\,s solve cannot ever show
+this ratio; the three-dimensional boxes, at $93$--$129$\,s per 64-scenario
+archive even batched on a GPU, are where the ratio can be earned. The surrogate's
+business case is set by the cost of the forward model it replaces, while its
+acceptance is set by the accuracy gates it must pass.
+
+\subsection{Computational budget}
+\label{sec:pinn-compute}
+
+The batched forward model is what makes the archive sizes of \S\ref{sec:results}
+affordable. A compass sweep evaluates 18 candidate rate vectors; batching them
+into one linear solve is worth $47\times$ over the sequential NumPy reference on
+an $80\times40$ T4 float32 sweep ($1.5$\,s against $69$\,s), and the gain grows
+with the scenario batch because the remaining cost is largely fixed overhead.
+At larger grids the regime changes: compiled Krylov iteration adds
+$2.2$--$2.8\times$ on an A100 at $160\times96$, and the A100's float64 is
+$6.4\times$ the T4 at that geometry. At $262\,144$ cells the same code is only
+$1.38\times$ faster on the A100 (float64) than on the T4 (float32): each matrix
+vector streams gigabytes, float64 doubles the traffic, and the hardware answer
+depends on the workload regime (Table~\ref{tab:level3-cost}).
+
+\begin{table}[t]
+\centering
+\caption{Architecture cost at the $128\times64\times32$ grid (262\,144 cells),
+same batched Krylov code on both cards, budget-clamped. Source:
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-level3-cost}.}
+\label{tab:level3-cost}
+\small
+\begin{tabular}{@{}lrrl@{}}
+\toprule
+metric & T4 float32 & A100 float64 & ratio \\
+\midrule
+archives, 64+128 scenarios & $73.9$\,s & $19.9$\,s & $3.7\times$ \\
+calibration per full-archive eval & $129.1$\,s & $93.4$\,s & $1.38\times$ \\
+evaluations in the budget & $41$ & $57$ & --- \\
+optimization (pattern search) & $5610.8$\,s & $5303.4$\,s & --- \\
+total wall clock & $9170.8$\,s & $8193.5$\,s & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{fig7_compute.png}
+\caption{Measured compute cost of the batched forward model. (a) Seconds per
+18-candidate sweep, grouped by geometry so comparisons are like-for-like: at
+$80\times40$ float32 the T4 does $1.5$\,s against NumPy's $69$\,s; at
+$160\times96$ float64 the T4 ties NumPy and only the A100 wins. (b) Cost per
+candidate-scenario against batch size: the $17\times$ gain comes from batching,
+not from the card. Source: \texttt{DOCS/GPU.md}, figure
+\texttt{FIGURES/fig7\_compute.png}.}
+\label{fig:compute}
+\end{figure}
+
+The same regime statement governs the floating-point choice: mixed-precision
+float32 and float64 runs on the two-dimensional benchmark agree to $1.2\%$ in
+cost ($428\,592$ against $433\,945$) and complete in $1.67$\,h against
+$4.14$\,h on one T4, while the cross-card certification of every
+three-dimensional policy agrees to a relative mean-cost difference of at most
+$1.6\times10^{-4}$. Precision is a resource to be certified across, not a
+variable to be guessed.

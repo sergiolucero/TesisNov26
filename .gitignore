@@ -17,6 +17,7 @@ figs/
 # ...but the chapter figures are source, not build output
 !TEX/figs/
 !SLIDES/figs/
+!ARTICLE2/figs/
 do_results/
 *.npz
 *.pt
@@ -39,6 +40,7 @@ configs/opt/benchmark_new.yaml
 !TEX/*.pdf
 !ARTICLE/*.pdf
 !SLIDES/*.pdf
+!ARTICLE2/*.pdf
 
 # Local scratch / duplicated packaging
 Untitled.ipynb

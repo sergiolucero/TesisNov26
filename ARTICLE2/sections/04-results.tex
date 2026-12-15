@@ -1,0 +1,815 @@
+\section{Simulation plots and results}
+\label{sec:results}
+
+Every number below is traceable to a committed record: the certification
+ledgers (\path{DOCS/certification.txt},
+\path{DOCS/certification_2001_capacity.txt}), the replica and robustness
+records (\path{DOCS/2001_replica.md}, \path{DOCS/2001_robustness.md}),
+the surrogate record (\path{DOCS/surrogate.md}) and the two-dimensional
+results (\path{DOCS/Results.md}). Sample sizes and seed bands are part of
+every statement; an interval that straddles the $0.94$ gate is reported as
+straddling, and a negative result is reported where it occurred. The order
+follows the hierarchy of \S\ref{sec:hierarchy}: one dimension, two dimensions,
+three dimensions, the 2001 problem, robustness, and what the simulations do
+not establish.
+
+\subsection{One-dimensional verification: PINN and FNO}
+\label{sec:results-1d}
+
+\begin{table}[t]
+\centering
+\caption{One-dimensional PINN verification against the Ogata--Banks solution
+over five seeds. ``Spread'' is $\max/\min$. The distribution is right-skewed:
+the mean full-grid error ($3.19\times10^{-2}$) is twice the median, which is
+why median and IQR are reported. Source: \texttt{TEX/formulation.tex},
+Table~\texttt{tab:baseline\_seeds}; \texttt{runs/sweeps/baseline\_n5}.}
+\label{tab:1d-pinn}
+\small
+\begin{tabular}{lccccc}
+\toprule
+metric & median & IQR & min & max & spread \\
+\midrule
+$E_{\text{rel}}$ (full grid) & $1.61\times10^{-2}$ & $2.18\times10^{-2}$ & $1.17\times10^{-2}$ & $8.14\times10^{-2}$ & $7.0\times$ \\
+$E_{\text{rel}}^{\text{int}}$ ($\Omega_{\text{int}}$) & $1.42\times10^{-2}$ & $2.59\times10^{-2}$ & $6.64\times10^{-3}$ & $8.16\times10^{-2}$ & $12.3\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.98\linewidth]{fig1_1d_verification.png}
+\caption{The 1-D surrogate against its reference. (a) Ogata--Banks solution at
+three times, $\mathrm{Pe}=20$; (b) the archived hard-BC PINN checkpoint against
+the analytic solution at $\tau=0.5$, annotated with its own space--time
+relative $L^2$ error; (c) the P\'eclet family the surrogate has to cover. The
+residual error is concentrated at the measure-zero inlet corner, which is why
+the corner-free metric is the smaller one. Source:
+\texttt{FIGURES/fig1\_1d\_verification.png}, computed from the checkpoint.}
+\label{fig:1d-verification}
+\end{figure}
+
+The hard-BC PINN reaches a full-grid median relative $L^2$ error of
+$1.61\times10^{-2}$ over five seeds (Table~\ref{tab:1d-pinn}); the soft
+penalty baseline is $2.43\times10^{-2}$. Two readings follow. First, the
+corner-excluded metric does not rescue the accuracy target: the best seed
+reaches $E_{\text{rel}}^{\text{int}}=6.64\times10^{-3}$, below $10^{-2}$, but
+the median is $1.42\times10^{-2}$. Across the five seeds the two metrics are
+perfectly rank-correlated (Spearman $\rho=1$) and the ratio
+$E_{\text{rel}}^{\text{int}}/E_{\text{rel}}$ ranges from $0.57$ to $1.00$: on
+the worst seed the interior restriction removes essentially no error, so the
+corner is a contributing artefact, not the governing error source. Second,
+run-to-run variance dominates any loss-shaping refinement: a causal
+$\tau$-ramped PDE weighting looked like a $32\%$ gain on seed 0 but won only two
+of five paired seeds (median ratio $1.31$ in the wrong direction) and was not
+adopted. Figure~\ref{fig:1d-verification} shows the archived checkpoint and the
+P\'eclet family.
+
+The FNO fared worse before it fared better. Its originally recorded relative
+$L^2$ error of $0.973$ was worse than predicting all zeros (which scores
+exactly $1.0$), and the cause was structural: the input was a spatially
+constant pair $(v,D)$ broadcast over the grid, so every spectral layer acted on
+the DC mode and the output was constant (spatial standard deviation
+$2\times10^{-10}$, profile-only error $1.000$). Appending normalized
+$(\xi,\tau)$ coordinate channels fixed the defect. Five-seed medians are
+$1.99\times10^{-2}$ at 250 epochs (IQR $1.68$--$2.14\times10^{-2}$, per-seed
+values $1.46, 1.99, 1.68, 2.14, 4.59\times10^{-2}$) and $3.02\times10^{-2}$ at
+120 epochs, 11.1 times better than the mean-field baseline $0.221$; the often
+quoted $1.46\times10^{-2}$ at 250 epochs is seed 0, the best of five, and the
+honest figure is the $2.0\%$ median. Frequency truncation at 4, 12 and 24 modes
+gives medians $4.06$, $3.02$ and $2.47\times10^{-2}$ at 120 epochs, with
+diminishing returns. The resolution-transfer rows (train at $64^2$ or $32^2$,
+evaluate at $128^2$: $4.14\%$, $6.92\%$) and the profile-only $0.071$ remain
+single-seed and are labelled preliminary.
+
+\subsection{Two-dimensional benchmark: certification and what transports}
+\label{sec:results-2d}
+
+The two-dimensional benchmark is the $200\times120$\,m, $160\times96$-cell
+aquifer of \S\ref{sec:geometry} with a point-source plume, one compliance
+point, the same nine-well layout, $\alpha=0.05$, $M_{\text{train}}=100$,
+$M_{\text{test}}=40$ and $M_{\text{holdout}}=40$. Two independent runs of the
+same pattern search differ only in floating-point precision
+(Table~\ref{tab:2d-policies}); both pass their gates and both sit on the
+constraint ($\Cvar\approx0$ from either side), which is what the solution of a
+chance-constrained program must do.
+
+\begin{table}[t]
+\centering
+\caption{Two independently certified optima of the 2-D benchmark. They differ
+only in floating-point precision, both satisfy every gate, and their costs
+agree to $1.2\%$ while their active well sets differ. Source:
+\texttt{TEX/results\_2d.tex}, Table~\texttt{tab:certified-policies};
+\texttt{DOCS/Results.md} \S2.1.}
+\label{tab:2d-policies}
+\footnotesize
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & float64 & float32 (mixed) \\
+\midrule
+$\qq^\star$ [\mthree] & $(0,9.72,5.86,0,3.38,0,0,0,0)$ & $(0,9.33,8.16,0,0,0,0,0,0)$ \\
+total pumping [\mthree] & $19.0$ & $17.5$ \\
+active wells & $3$ & $2$ \\
+$J$ (train / test) & $433\,945$ / $434\,008$ & $428\,592$ / $428\,579$ \\
+$\Cvar_{5\%}(G)$ (train / test) & $+0.018$ / $-0.007$ & $+0.005$ / $+0.009$ \\
+reliability (train / test) & $0.990$ / $0.975$ & $0.990$ / $0.975$ \\
+max.\ mass-balance error & $4.2\times10^{-11}$ & $2.3\times10^{-5}$ \\
+wall clock (T4) & $4.14$\,h & $1.67$\,h \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Five policies re-evaluated on the same 400 unseen scenarios (seed base
+900000): the calibration experiment. The policy selected on only 16 training
+scenarios reported $1.000$ on its own sample and fails here; the six- and
+nine-well policies saturate the compliance metric at its floor
+($\bar G=-1$), so their $\Cvar=-1$ is a cap, not a measured margin. Source:
+\texttt{DOCS/Results.md} \S2.2; \texttt{TEX/results\_2d.tex},
+Table~\texttt{tab:policy-ladder}.}
+\label{tab:2d-ladder}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+policy & wells & $J$ & $\Cvar_{5\%}(G)\pm$s.e. & reliability [95\% CI] & gate \\
+\midrule
+$M_{\text{train}}=16$ & 4 & 423\,041 & $+1.865\pm0.41$ & $0.912\ [0.881,0.936]$ & fail \\
+accepted (float32) & 2 & 428\,509 & $+0.616\pm0.47$ & $0.978\ [0.958,0.988]$ & pass \\
+float64 & 3 & 433\,924 & $+0.251\pm0.32$ & $0.980\ [0.961,0.990]$ & pass \\
+six wells & 6 & 577\,917 & $-1.000\pm0.00$ & $1.000\ [0.990,1.000]$ & pass \\
+nine wells & 9 & 821\,250 & $-1.000\pm0.00$ & $1.000\ [0.990,1.000]$ & pass \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The out-of-sample check is the point. On 400 scenarios continuing the training
+seed, the float64 and float32 policies score $1/400=0.998$ $[0.986,1.000]$ and
+$7/400=0.983$ $[0.964,0.991]$; on a fully independent draw (seed base 900000)
+the accepted float32 policy scores $9/400=0.978$ $[0.958,0.988]$ with
+$J=428\,509$. The sample-size ladder explains why the numbers cannot be read
+without the interval: at $M=100$ the independent draw is $4/100=0.960$
+$[0.902,0.984]$ (inconclusive), at $M=200$ it is $0.975$ $[0.943,0.989]$, and
+only at $M=400$ does it certify. Table~\ref{tab:2d-ladder} shows that the audit
+discriminates: the policy selected on 16 scenarios fails decisively, and
+removing every observed violation costs $+35\%$ (six wells) or $+92\%$ (nine
+wells) in objective. The first two percent of reliability costs the most: the
+accepted policy spends $+1.3\%$ over the 16-scenario policy to buy the tail.
+
+\begin{table}[t]
+\centering
+\caption{The same policy on three disjoint 400-scenario draws. The cost
+reproduces to $0.02\%$ and the reliability to $0.003$; the CVaR-5\% tail moves
+by a factor of $2.4$ with a spread smaller than the standard error of any
+single value. Source: \texttt{TEX/results\_2d.tex},
+Table~\texttt{tab:tail-draws}; \texttt{runs/tail\_calibration/}.}
+\label{tab:2d-tail}
+\footnotesize
+\begin{tabular}{@{}rcrcc@{}}
+\toprule
+seed base & $J$ & $\bar G$ & $\Cvar_{5\%}(G)$ & reliability [95\% CI] \\
+\midrule
+900\,000 & 428\,509 & $-0.872$ & $+0.616$ ($\pm0.47$) & $0.978\ [0.958,0.988]$ \\
+950\,000 & 428\,605 & $-0.901$ & $+0.254$ ($\pm0.21$) & $0.975\ [0.955,0.986]$ \\
+990\,000 & 428\,579 & $-0.890$ & $+0.334$ ($\pm0.24$) & $0.978\ [0.958,0.988]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:2d-tail} separates the two statistics the problem cares about.
+At $\alpha=0.05$ and $n=400$ the CVaR tail is an average over about twenty of
+the most variable draws, with standard error $\operatorname{sd}(\text{tail})/
+\sqrt{20}$ rather than $\operatorname{sd}(G)/\sqrt{n}$; the same policy's tail
+is $+0.616$, $+0.254$ and $+0.334$ across three disjoint draws, and the run's
+own in-sample $+0.005$ is a fourth value of the same noisy quantity.
+Reliability estimated from all 400 draws is stable at $0.975$--$0.978$ with
+intervals clear of the gate, and transports across draws and backends. The
+reporting rule adopted here is thus: certify with reliability and its Wilson
+interval; quote CVaR with its standard error and only as a statement of where
+a policy sits relative to the constraint; never rank policies by tail value at
+these sample sizes. Figure~\ref{fig:2d-plume} shows what the accepted policy
+does to the plume, and Figures~\ref{fig:certificate} and \ref{fig:tail-spread}
+show the evidence behind the rule.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{fig3_plume.png}\\[2pt]
+\includegraphics[width=0.92\linewidth]{fig3b_compliance.png}
+\caption{The two-dimensional benchmark. Top: the plume with and without the
+certified policy on the same scenario and log colour scale; the plume is
+displaced rather than erased, its core next to the active wells, and the
+untreated scenario violates the $1$\,mg\,L$^{-1}$ contour. Bottom: the
+compliance point in time (concentration with and without pumping against the
+limit) and the distribution of peak concentration over 40 held-out scenarios,
+the visual form of the chance constraint. On 80 held-out scenarios the
+float64 policy lowers the peak concentration from $35.81$ to
+$0.433$\,mg\,L$^{-1}$ and the compliance-point concentration from $17.23$ to
+$0.026$\,mg\,L$^{-1}$. Source: \texttt{FIGURES/fig3\_plume.png},
+\texttt{FIGURES/fig3b\_compliance.png}; \texttt{DOCS/FIGURES.md}.}
+\label{fig:2d-plume}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.62\linewidth]{fig6_certificate.png}
+\caption{Empirical reliability with 95\% Wilson intervals against sample size
+for both certified 2-D policies. At $M\le100$ the intervals are too wide to
+separate them and the lower bound dips below the $0.94$ gate; at $M=400$ they
+separate ($0.998$ against $0.983$). Source:
+\texttt{FIGURES/fig6\_certificate.png}; \texttt{DOCS/FIGURES.md}.}
+\label{fig:certificate}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.88\linewidth]{fig8_tail_spread.png}
+\caption{Which statistic transports: the same 2-D policy on three disjoint
+400-scenario draws. (a) $\Cvar_{5\%}(G)$ with $\pm1$ s.e.; the bars overlap
+because the average is over about twenty of the most variable draws. (b)
+Reliability with its 95\% Wilson interval over all 400 draws: $0.978$,
+$0.975$, $0.978$, every interval clear of the gate. Source:
+\texttt{FIGURES/fig8\_tail\_spread.png}.}
+\label{fig:tail-spread}
+\end{figure}
+
+\subsection{Three-dimensional solver and the paper-grid benchmark}
+\label{sec:results-3d}
+
+The three-dimensional forward model passes the gates of
+Table~\ref{tab:3d-solver-gates}, and the paper preset ($32\times16\times8$,
+$n_{KL}=1419$, $M_{\text{train}}=64$, $M_{\text{test}}=128$) converges to
+\[
+  \qq^\star=[12.5,\,12.5,\,12.5,\,12.5,\,0,\,0,\,0,\,0,\,0]\ \mthree,
+  \qquad \textstyle\sum_iq_i^\star=50\ \mthree,
+\]
+four of nine wells at a quarter of the plant capacity each, clustered around
+the plume centroid and upstream of the compliance point. Three of its
+properties are measurements rather than plausibility arguments: the four rates
+are equal (the pattern search was free to place unequal rates and did so on the
+coarser \texttt{full} preset), the train and test objectives differ by
+$1.1\times10^{-4}$ ($547\,605.9$ against $547\,665.3$), and the test
+reliability is $0.969$ ($124/128$), mean time to compliance $110.6$\,d, mean
+head margin $10.03$\,m against the $-10$\,m limit, flow mass ledger closing to
+$9.7\times10^{-15}$. The policy, test objective, reliability and mass-ledger
+error are identical on three machines and BLAS builds.
+
+\begin{table}[t]
+\centering
+\caption{The optimized paper-preset policy against the two trivial designs, all
+scored on the same 128 test scenarios. A lower $J$ is not better when the
+policy violates the compliance constraint. Source:
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-baselines}.}
+\label{tab:3d-baselines}
+\small
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+policy & $J$ & reliability & mean $\tau$ (d) & $\Cvar_{5\%}(G)$ \\
+\midrule
+no pumping & 314\,330 & $0.000$ & 3650 & $23.15$ \\
+uniform, half capacity & 531\,412 & $0.453$ & 1996 & $2.42$ \\
+optimized $\qq^\star$ & 547\,665 & $0.969$ & 110.6 & $0.10$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The comparison against trivial designs (Table~\ref{tab:3d-baselines}) makes
+the policy legible: doing nothing is cheap because nothing is cleaned up
+($J=314\,330$, reliability $0.000$), pumping every well at half capacity is
+cheaper in objective than the optimized policy ($531\,412$) and fails more than
+half the time with mean cleanup $1996$\,d. The optimized policy spends about
+$3\%$ of the objective to move reliability from $0.453$ to $0.969$ and the
+cleanup time by a factor of eighteen. On this geometry the chance constraint,
+not pumping cost, moves the design. The $124/128$ point estimate has Wilson
+interval $[0.922,0.988]$: it clears the gate and the interval does not, so the
+paper preset is encouraging but not certified on its own test archive.
+
+\begin{table}[t]
+\centering
+\caption{Certification on $2048$ held-out scenarios (two cards, 1024 each;
+seeds $600\,000+$) against the 128-scenario figures the runs reported.
+``Certified'' means the lower Wilson 95\% bound clears $0.94$. The two cards
+agree within noise (relative mean-cost difference $\le1.6\times10^{-4}$).
+Source: \texttt{DOCS/certification.txt};
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-certify}.}
+\label{tab:3d-certify}
+\small
+\begin{tabular}{@{}lrrrl@{}}
+\toprule
+policy & $\sum_iq_i^\star$ [\mthree] & reported ($n=128$) & measured ($n=2048$) & Wilson 95\% \\
+\midrule
+four wells (\texttt{paper}) & 50.00 & $0.969$ & $0.9727$ & $[0.9647,0.9789]$ \\
+one well, $M_{\text{train}}=256$ & 26.05 & $0.945$ & $0.9731$ & $[0.9652,0.9793]$ \\
+one well, $M_{\text{train}}=64$ & 24.96 & $0.914$ & $0.9604$ & $[0.9511,0.9681]$ \\
+\texttt{paperGPU}, two wells & 35.16 & $0.961$ & $0.9565$ & $[0.9468,0.9646]$ \\
+\texttt{big}, all nine wells & 200.0 & $0.070$ / $0.102$ & $0.1963$ & $[0.1797,0.2141]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:3d-certify} is the correction the larger sample forces on the
+small one. Four of the five policies certify at $n=2048$; the exception is the
+wide-box capacity policy, five times short of the gate, and sampling noise
+cannot explain a factor of five. Three earlier claims do not survive: the
+one-well paper policy reported at $0.914$ is $0.960$; the claim that
+quadrupling $M_{\text{train}}$ lifted reliability across the gate compares two
+128-scenario estimates whose intervals overlap the gate on both sides
+($0.9604$ and $0.9731$ measured properly, $1.3$ points apart); and the
+wide-box policy is $0.196$, not $0.070$. The four-well policy is the one number
+that held ($0.969\to0.973$).
+
+\begin{table}[t]
+\centering
+\caption{Coarse-grid policies re-scored on $2048$ fresh scenarios against the
+test set each run used. ``Straddles'' means the Wilson interval contains the
+$0.94$ gate. Source: \texttt{DOCS/certification.txt};
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-small-cert}.}
+\label{tab:3d-small-cert}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llrrrl@{}}
+\toprule
+preset & policy & $n_{\text{test}}$ & reported & measured & Wilson 95\% \\
+\midrule
+\texttt{smoke} & $\qq^\star=\mathbf{0}$ & 12 & 1.000 & 0.9995 & $[0.9972,0.9999]$ \\
+\texttt{full} & 4 wells, 50.00\mthree & 48 & 0.979 & 0.9487 & $[0.9383,0.9575]$ \\
+\texttt{size\_mid} & 2 wells, 34.4\mthree & 48 & 0.833 & 0.9204 & $[0.9079,0.9314]$ \\
+\texttt{quick} (NumPy) & 3 wells, 23.4\mthree & 24 & 0.958 & 0.9453 & $[0.9346,0.9544]$ \\
+\texttt{quick} (torch) & 1 well, 18.0\mthree & 24 & 0.958 & 0.9512 & $[0.9410,0.9597]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two further re-scores in Table~\ref{tab:3d-small-cert} carry a lesson. The
+\texttt{size\_mid} policy (8000 cells, 6 wells, $q^\star$ sum $34.45$~\mthree)
+was the first row whose gate is \emph{rejected with confidence}: the Wilson
+upper bound $0.9314$ lies below $0.94$, and its earlier readings moved
+$0.833$ (48 draws) $\to$ $0.930$ (128) $\to$ $0.9204$ (2048) --- an
+instrument whose half-width is twice the margin being tested. The
+\texttt{smoke} preset's $0.9995$ ($1/2048$ violations) looks like a triumph and
+is a plumbing check: the source there is weak enough that the unpumped plume
+complies, so $\qq^\star=\mathbf{0}$ is the correct answer and no science claim
+rests on it.
+
+\paragraph{Basin dominance and the penalty scale.}
+The certified 2048-scenario records give the optimizer's own objective,
+$f=\text{mean}\,J+\rho_g[\Cvar_\alpha(G)]_+^2$ at $\rho_g=10^6$, for the
+paper-grid policies. The four-well basin ($q^\star$ sum $50.00$, mean
+$J=547\,683$, $\Cvar=0.103$, $f=5.58\times10^5$) is \emph{dominated} by the
+$M_{\text{train}}=256$ one-well policy ($26.05$~\mthree, mean $J=459\,462$,
+$\Cvar=0.089$, $f=4.67\times10^5$): cheaper, smaller tail, same reliability.
+The claim that ``the four-well basin is the robust one'' was an artefact of one
+128-scenario draw. The penalty arithmetic explains what a squared hinge can
+and cannot arbitrate: a tail violation of $0.21$\,mg\,L$^{-1}$ costs
+$10^6\times0.21^2=4.4\times10^4$ against a cost gap of $9.2\times10^4$, so the
+reliability term is worth half the money it is meant to outweigh; the four-well
+basin would win only for $\rho_g\ge2.6\times10^6$. Check the scale of a
+penalty against the differences it arbitrates before calling it large.
+
+\begin{table}[t]
+\centering
+\caption{The paper grid at three training-sample sizes, certified on 2048 fresh
+scenarios paired across rows; $f$ is the penalised objective recomputed on
+those scenarios. The four-well basin is shown for reference. Source:
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-mtrain}.}
+\label{tab:3d-mtrain}
+\footnotesize
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+$M_{\text{train}}$ & best train $f$ & $\sum_iq_i^\star$ & active & certified rel. & $\Cvar$ & certified $f$ \\
+\midrule
+64 & $4.56\times10^5$ & 24.96 & 1 of 9 & 0.9604 & 0.214 & $5.01\times10^5$ \\
+256 & $4.60\times10^5$ & 26.05 & 1 of 9 & 0.9731 & 0.089 & $4.67\times10^5$ \\
+1024 & $4.65\times10^5$ & 27.34 & 2 of 9 & 0.9722 & 0.090 & $4.72\times10^5$ \\
+\midrule
+\multicolumn{7}{@{}l}{\footnotesize four-well basin (searched at $M=64$):
+50.00, 4 of 9, 0.9727, 0.103, $5.58\times10^5$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Increasing the training archive does not move the trajectory
+(Table~\ref{tab:3d-mtrain}): at $M_{\text{train}}=1024$ the search returns the
+same structure as at 64 and 256 (one dominant well at $25.8$~\mthree near the
+southern boundary plus a token $1.6$~\mthree), with certified reliability
+$0.9722$ [$\num{0.9641}$--$0.9785$]. What grows with $M$ is the optimizer's
+own estimate of its cost, $455\to459\to464$ thousand: in-sample optimism, not a
+different basin. The four-well policy's certified objective
+($5.58\times10^5$) is never close. Two of the three starts at $M=1024$ end
+above the zero start's $f=4.65\times10^5$ ($7.86\times10^5$ capacity start,
+$6.39\times10^5$ at $160$~\mthree): a single start is the mistake, not a zero
+start.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.96\linewidth]{fig9b_plume3d_contact.png}
+\caption{Eight evenly spaced frames of the three-dimensional plume movie on the
+\texttt{full} preset ($24\times12\times6$ cells), untreated beside the
+optimized policy, same scenario and shared colour scale. The plume grows,
+crosses the compliance point untreated, and is reduced to a faint residual
+under $\qq^\star$. On that scenario the peak concentration falls from $97.6$
+to $10.6$\,mg\,L$^{-1}$, the mean from $3.03$ to $0.39$\,mg\,L$^{-1}$, and the
+share of cells above the limit from $34.8\%$ to $10.2\%$. Source:
+\texttt{FIGURES/fig9b\_plume3d\_contact.png}; \texttt{DOCS/FIGURES.md}.}
+\label{fig:plume3d-contact}
+\end{figure}
+
+\subsection{The 2001 problem and the capacity question}
+\label{sec:results-2001}
+
+The 2001 problem (\S\ref{sec:compliance}) is the same optimizer, the same
+nine-well layout derived from the spun-up plume, the same cost model and
+penalty weights, and the twelve-point monitoring lattice instead of one point.
+The first GPU result on the $64\times32\times16$ grid
+(Table~\ref{tab:3d-2001}) is a policy that moves $76.17$~\mthree{} over four
+wells, with one well (the easternmost, at $x=133.6$\,m, already downstream of
+the plume mass) sitting at the $50$~\mthree{} per-well ceiling.
+
+\begin{table}[t]
+\centering
+\caption{The 2001 problem on the GPU grid ($64\times32\times16$, five-year
+history, twelve-point lattice, three multi-starts), both cards. Costs in the
+paper-preset units; $\tau$ is mean cleanup time over the 3650\,d horizon.
+Source: \texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-2001}.}
+\label{tab:3d-2001}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & A100 float64 & T4 float32 \\
+\midrule
+penalized objective $f^\star$ & 649\,731 & 651\,202 \\
+$\qq^\star$ [\mthree] & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,15.23,0,0,0,0,50,10.94]$ \\
+total pumping [\mthree] & 76.17 & 76.17 \\
+active wells & 4 & 3 \\
+seconds per evaluation & 5.3 & 6.8 \\
+evaluations / wall clock (s) & 1023 / 4382 & 789 / 6449 \\
+train reliability ($M=64$) & 0.9688 & 0.9688 \\
+test reliability ($M=128$) & 0.8984 & 0.8984 \\
+test mean $J$ & 644\,915 & 644\,920 \\
+\quad pump / treat / residual & $278\,027$ / $355\,518$ / $9\,047$ & $278\,027$ / $355\,511$ / $9\,051$ \\
+mean cleanup $\tau$ (d) & 2300 & 2308 \\
+\midrule
+no pumping: $\E[J]$ & 149\,874 & 149\,872 \\
+no pumping: reliability & 0.1016 & 0.1016 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Four readings follow, in decreasing order of how much they cost to get wrong.
+\emph{The policy needs a lot of water, and treatment is the cost}: of the
+$644\,915$ expected cost, $278\,027$ is pumping and $355\,518$ is treatment,
+because the wells draw contaminated water from the first day; cleanup takes
+$2300$\,d of the $3650$\,d horizon. \emph{Doing nothing is cheap and wrong}:
+the unpumped expected cost is $149\,874$ (residual only), but the field
+violates the lattice in $89.8\%$ of realisations; the policy buys compliance
+at a factor of $4.3$ in expected cost. \emph{It misses the gate on 128
+scenarios, and the certificate settles it}: at $n=128$ the policy scores
+$0.8984$ with Wilson interval $[0.834,0.940]$ whose upper limit is the gate
+itself. Re-scored on fresh GPU scenarios ($1024$ per card, pooled to
+$n=2048$), the A100 policy measures $0.8975$ $[0.8836,0.9099]$ and the T4
+policy $0.8994$ $[0.8856,0.9117]$; both intervals lie entirely below $0.94$.
+The two cards differ by $0.6$ points and per-scenario mean cost agrees to
+$2\times10^{-5}$ ($644\,949$ against $644\,971$; $0.25$\,s/scenario on the A100,
+$0.35$ on the T4). The 128-scenario point estimates were \emph{accurate} here
+($0.898$ against $0.898$): a small sample can be lucky, but it cannot resolve a
+four-point margin. \emph{The gap between train and test is the mechanism}:
+train reliability is $0.9688$ on the 64 scenarios the optimizer saw and
+$0.8984$ on the ones it did not, a seven-point gap.
+
+\subsection{More water, or a bigger sample?}
+\label{sec:results-capacity}
+
+The 76.17~\mthree{} verdict is about a policy, not yet about the aquifer. The
+optimizer was never capacity-limited (200~\mthree{} is available and it used
+$38\%$), so the ceiling is not the knob; the \emph{design} is. To separate plant
+capacity from the search, uniform designs were certified directly on fresh
+held-out scenarios, with no optimization, and the 3-start concentrated
+policies were added (Table~\ref{tab:2001-ladder}). All rows use the same grid,
+wells, lattice and $n_{KL}=3936$; draws are pooled across a100/float64 and
+t4/float32 seed bands that are disjoint from each other and from every earlier
+certificate.
+
+\begin{table}[t]
+\centering
+\caption{The 2001 capacity ladder ($n=2048$ except the last two uniform rungs
+at $n=5120$). ``EXCLUDES'' means the whole Wilson interval is above the $0.94$
+gate; ``REJECTED'' means the whole interval is below it; ``straddles'' means it
+contains the gate. Adjacent-rung pooled two-proportion tests separate every
+pair except $76.17\to85.94$ ($p=0.509$); the other adjacent pairs have
+$p\le1.35\times10^{-5}$. Source:
+\texttt{DOCS/certification\_2001\_capacity.txt}.}
+\label{tab:2001-ladder}
+\footnotesize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}llrrrrl@{}}
+\toprule
+design & total $\sum q$ [\mthree] & $n$ & reliability & Wilson 95\% & mean $J$ & vs 0.94 \\
+\midrule
+optimizer $M_{\text{train}}=64$, 4 wells & 76.17 & 2048 & 0.8975 & $[0.8836,0.9099]$ & 644\,960 & REJECTED \\
+optimizer $M_{\text{train}}=128$, 2 wells & 85.94 & 2048 & 0.8911 & $[0.8769,0.9039]$ & 680\,565 & REJECTED \\
+uniform, 9 wells & 90.00 & 2048 & 0.7197 & $[0.6999,0.7388]$ & 695\,732 & REJECTED \\
+optimizer $M_{\text{train}}=256$, 4 wells & \textbf{107.11} & 2048 & \textbf{0.9844} & $[0.9780,0.9889]$ & 757\,597 & EXCLUDES \\
+uniform, 9 wells & 112.50 & 2048 & 0.7979 & $[0.7799,0.8147]$ & 777\,722 & REJECTED \\
+uniform, 9 wells & 135.00 & 2048 & 0.8711 & $[0.8559,0.8849]$ & 859\,732 & REJECTED \\
+replica $M_{\text{train}}=256$, 4 wells & 137.50 & 2048 & 0.9873 & $[0.9815,0.9913]$ & 868\,470 & EXCLUDES \\
+uniform, 9 wells & 180.00 & 5120 & 0.9252 & $[0.9177,0.9321]$ & 1\,023\,812 & REJECTED \\
+uniform, 9 wells & 200.00 & 5120 & 0.9463 & $[0.9398,0.9521]$ & 1\,096\,735 & straddles \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Three things come out of Table~\ref{tab:2001-ladder}. First, the ladder is
+monotone in water and the design cap is still not enough: even $200$~\mthree{}
+(the full plant, all nine wells, $54\%$ more water than the selected policy)
+measures $0.9463$ with lower bound $0.9398$, two tenths of a point under the
+gate; uniform 180 is certifiably below it at $n=5120$. Within the uniform
+family nothing certifies. Second, \emph{placement, not water, is the controlling
+variable}: uniform 90~\mthree{} scores $0.7197$ while the optimizer's
+concentrated 76.17~\mthree{} scores $0.8975$ --- eighteen points of reliability
+from less water on the same aquifer and grid. A ladder that holds the design
+fixed while moving the total measures the design's weakness, not the problem's
+difficulty. Third, the failure was the sample, and the twin's own numbers said
+so: train CVaR at the optimum is $+0.070$\,mg\,L$^{-1}$, so the penalty
+contributes $10^6\times0.0049\approx4.9\times10^3$, negligible against an
+objective of $6.5\times10^5$ and exactly zero in gradient because the squared
+hinge is flat at its own boundary; on held-out scenarios the same policy has
+$\Cvar_G=+1.41$\,mg\,L$^{-1}$. The 64-scenario archive reported a constraint
+that was barely active; the population reports one that is active and
+expensive.
+
+Figure~\ref{fig:capacity-ladder} plots the ladder with the $0.94$ gate and the
+Wilson intervals together with the extraction axis.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\linewidth]{t2001_capacity_ladder.png}
+\caption{Reliability against total extraction on the 2001 capacity ladder,
+with 95\% Wilson intervals. The $0.94$ gate is the horizontal line; the
+two concentrated optimizer designs ($107.11$ and the $137.50$ replica) are
+the only rungs with the interval entirely above it, and the $200$~\mthree{}
+uniform rung straddles the gate from below. Source: \texttt{TEX/figs/t2001\_capacity\_ladder.png};
+\texttt{DOCS/certification\_2001\_capacity.txt}.}
+\label{fig:capacity-ladder}
+\end{figure}
+
+\paragraph{Raising the training archive.}
+If the reading is right, the fix is not a bigger plant but a bigger archive.
+The same preset was rerun with a single change, $M_{\text{train}}=64\to256$
+(nested archives: the 256 training seeds contain the original 64), everything
+else fixed (Table~\ref{tab:2001-m256}).
+
+\begin{table}[t]
+\centering
+\caption{The 2001 problem at two training-archive sizes; same grid, wells,
+lattice, three-start compass protocol and test archive. The last two rows are
+the certificate on fresh held-out seeds (609216--611263 for $M=256$), not the
+run's own test set. Source: \texttt{TEX/results\_3d.tex},
+Table~\texttt{tab:3d-2001-m256}.}
+\label{tab:2001-m256}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & $M_{\text{train}}=64$ & $M_{\text{train}}=256$ \\
+\midrule
+penalized objective $f^\star$ & 649\,731 & 758\,192 \\
+$\qq^\star$ [\mthree] & $[0,0,13.28,0,0,0.39,0,50,12.5]$ & $[0,0,0,0,0,31.95,14.98,41.16,19.03]$ \\
+total pumping [\mthree] & 76.17 & 107.11 \\
+active wells / plant share & 4 / 38\% & 4 / 54\% \\
+train reliability & 0.9688 ($M{=}64$) & 0.9883 ($M{=}256$) \\
+train CVaR$_G$ (mg\,L$^{-1}$) & $+0.070$ & $+0.0258$ \\
+test reliability & 0.8984 ($M{=}128$) & 0.9766 ($M{=}128$) \\
+test CVaR$_G$ (mg\,L$^{-1}$) & $+1.41$ & $+0.1126$ \\
+test mean $J$ & 644\,915 & 757\,534 \\
+mean cleanup $\tau$ (d) & 2300 & 1992 \\
+\midrule
+certified ($n=2048$) & $0.8975$ $[0.8836,0.9099]$ & $\mathbf{0.9844}$ $[0.9780,0.9889]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Four times the archive moves test reliability from $0.8984$ to $0.9766$ and
+the reliability gap from $7.1$ to $1.2$ points; the CVaR gap collapses from
+$1.34$ to $0.087$\,mg\,L$^{-1}$, a factor of fifteen. Certified on fresh seeds
+$609216$--$611263$ ($n=2048$, T4 float32, $0.356$\,s/scenario, $754$\,s), the
+new policy measures $0.9844$ with interval $[0.9780,0.9889]$ --- the whole
+interval above the gate. The run detail is worth keeping: 3 starts,
+$203$ evaluations per start, $29.45$\,s per evaluation, $20\,323$\,s wall;
+$\qq^\star=[0,0,0,0,0,31.946,14.982,41.157,19.027]$~\mthree{} (sum
+$107.113$, four wells); train $J=757\,528.06$ against test
+$J=757\,534.50$ (gap $8.5\times10^{-6}$); train ($M=256$) reliability $0.9883$,
+$\Cvar_G=0.0258$ against test ($M=128$) $0.9766$, $\Cvar_G=0.1126$. The
+generalisation gap in CVaR collapsed from $1.34$ to $0.087$\,mg\,L$^{-1}$ and
+the reliability gap from $7.1$ to $1.2$ points. An A100 float64 re-score was
+attempted but the accelerator was unavailable throughout; the certified row is
+the conservative T4 float32 one.
+
+\paragraph{The replica: does the recipe reproduce?}
+A single certificate rests on one optimizer run, so the obvious challenge is
+whether the same recipe on a different archive lands somewhere else. A replica
+was pre-registered with fresh training seeds ($9000$--$9255$), fresh test seeds
+($700000$--$700127$) and a four-row decision table fixed before the result
+(row 1: reliability certifies and train CVaR $<0.03$ means the recipe
+reproduces; row 2: certifies with any CVaR means the hinge diagnostic is not
+sufficient; row 3: fails with CVaR $>0.05$ means the hinge predicts failure;
+row 4: fails with CVaR $<0.03$ means the diagnostic fails and the certificate
+was the draw). The reduced search budget (one start, 140 evaluations,
+$70$\,min T4, $27.578$\,s/eval, $4724$\,s wall) produced
+$\qq^\star=[0,0,43.75,0,0,12.5,50,0,31.25]$~\mthree{} (sum $137.50$, four wells,
+$f^\star=881\,305$); certified on fresh seeds $614400$--$616447$ ($n=2048$, T4
+float32, $754$\,s) it measures $0.9873$ ($2022/2048$) with Wilson
+$[0.9815,0.9913]$ and mean $J=868\,470$. The result lands on row 2: the recipe
+reproduces, the hinge diagnostic does not.
+
+The replica also prices the search. Its objective decomposes exactly,
+$J_{\text{train}}=868\,594.1=501\,875.0+363\,842.906+823.93+2\,052.27$
+(pumping, treatment, residual, time), and $f^\star=J_{\text{train}}+
+\rho_g[\Cvar_G]_+^2=868\,594.1+10^6\times0.112746^2=881\,305.3$, so the hinge
+penalty is only $1.44\%$ of $f^\star$: the search stopped essentially on the
+constraint boundary (train CVaR $+0.1127$, on the hinge; test $M=128$
+reliability $0.984375=126/128$ with $\Cvar=-0.154$). The last accepted move
+lowered total pumping from $143.75$ to $137.5$~\mthree{} while the best $J$
+improved from $892\,401$ to $881\,305$: total pumping is not monotone in cost,
+$q_{\max}$ never binds, and the chance constraint is the binding limit. Against
+the three-start certificate, the replica uses $28\%$ more water ($137.5$ against
+$107.11$) and pays $14\%$ more objective ($868\,470$ against $757\,597$): a
+short search under-converges into a dearer basin, so $107$~\mthree{} is what a
+converged search finds, while a 70-minute search costs about $137$. The
+per-iteration driver log (14 accepted iterations, best penalised objective
+$3.31\times10^8\to8.81\times10^5$, total pumping $12.5\to137.5$, step halved
+from $12.5$ to $6.25$ at evaluation 124) is plotted in
+Figure~\ref{fig:replica-search}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\linewidth]{t2001_replica_search.png}
+\caption{Replica search diagnostics: best penalised objective and total pumping
+against evaluation (top) and the four-term cost decomposition plus the hinge
+penalty at the optimum (bottom). The hinge penalty $12.7$k is $1.4\%$ of
+$f^\star$; the last accepted move removes $6.25$~\mthree{} and still improves
+the objective. Source: \texttt{TEX/figs/t2001\_replica\_search.png}; driver log
+\texttt{out3d\_colab/m256b1.driver.log}; \texttt{DOCS/run\_diagnostics.md}.}
+\label{fig:replica-search}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.74\linewidth]{t2001_replica_plume.png}
+\caption{What the replica policy does to the 2001 plume. Top: untreated and
+pumped concentration on the compliance plane and a vertical section at four
+times, one shared log colour scale (the source cell saturates by design).
+Bottom: box-mean concentration through time; the pumped series peaks at
+$4.5$\,mg\,L$^{-1}$ (untreated $25.5$) and falls below the $1$\,mg\,L$^{-1}$
+gate after $986$\,d. The final domain peak falls from $40.5$ to
+$0.067$\,mg\,L$^{-1}$ and final residual mass is $3008$ times smaller. Caveat:
+the untreated box mean also decays, to $3.35$\,mg\,L$^{-1}$, because the
+five-year history places $x=100$\,m past where advection carries the plume; the
+policy's job is to get the box mean down before advection does. Source:
+\texttt{TEX/figs/t2001\_replica\_plume.png}; \texttt{DOCS/run\_diagnostics.md}.}
+\label{fig:replica-plume}
+\end{figure}
+
+\subsection{Robustness under prior shift}
+\label{sec:results-robustness}
+
+Every number above is for the prior on which the policy was optimised. Stage
+O-6 asks whether reliability stays at the $0.90$ robustness floor and cost
+degradation stays under $20\%$ when one prior knob moves. The certified
+$107.11$~\mthree{} policy $\qq$ is held fixed while one of ten knobs is moved
+(gradient, conductivity median, heterogeneity $\sigma$, correlation lengths,
+source strength, leak duration) --- same grid, wells, lattice, horizon and
+cost model --- and each shifted job is re-scored with the same certifier on
+fresh seeds.
+
+\begin{table}[t]
+\centering
+\caption{The certified $107.11$~\mthree{} policy under ten one-knob prior
+shifts. $n=512$ per job on seeds $616448$--$616959$; the three lowest are
+refilled at $n=2048$ on seeds $616960$--$619007$ (marked $\dagger$). The O-6
+robustness floor is $0.90$; the compliance gate in force for the nominal prior
+is $0.94$. Source: \texttt{DOCS/2001\_robustness.md};
+\texttt{TEX/results\_3d.tex}, Table~\texttt{tab:3d-2001-robust}.}
+\label{tab:o6-shifts}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+one knob moved & reliability ($n=512$) & refill ($n=2048$) & mean $J$ vs base \\
+\midrule
+gradient $+50\%$ & 1.0000 & --- & $-1.4\%$ \\
+heterogeneity $\sigma-30\%$ & 0.9961 & --- & $+0.0\%$ \\
+source strength $-30\%$ & 0.9883 & --- & $-14.5\%$ \\
+correlation length $-40\%$ & 0.9863 & --- & $+0.0\%$ \\
+correlation length $+50\%$ & 0.9727 & --- & $+0.0\%$ \\
+leak duration $+25\%$ & 0.9629 & --- & $+9.6\%$ \\
+source strength $+30\%$ & 0.9531 & --- & $+14.4\%$ \\
+heterogeneity $\sigma+30\%$ & 0.9434 & $0.9448^\dagger\ [0.9341,0.9539]$ & $-0.1\%$ \\
+conductivity $-30\%$ & 0.9199 & $0.9307^\dagger\ [0.9188,0.9409]$ & $+0.1\%$ \\
+gradient $-50\%$ & 0.9160 & $0.9287^\dagger\ [0.9167,0.9391]$ & $+0.1\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.78\linewidth]{shift_bars.png}
+\caption{Reliability of the certified $107.11$~\mthree{} policy with one prior
+knob moved, horizontal bars ordered by reliability. Hatched bars are the three
+shifts refilled at $n=2048$ on fresh seeds $616960$--$619007$. The dashed line
+is the $0.94$ compliance gate, the dotted line the $0.90$ O-6 robustness
+floor. Source: \texttt{SLIDES/figs/shift\_bars.png}, generated from
+\texttt{DOCS/2001\_robustness.md}.}
+\label{fig:shift-bars}
+\end{figure}
+
+The policy is robust (Table~\ref{tab:o6-shifts},
+Figure~\ref{fig:shift-bars}): no shift falls below $0.92$ and cost moves only
+where the source itself moves ($\pm14.4$/$14.5\%$ by design); the prior knobs
+that do not enter the mass budget leave $J$ unchanged to $0.1\%$. It is not
+invulnerable: the knobs that hurt are the hydraulic ones. Halving the gradient
+or cutting conductivity by $30\%$ slows the flush, costs about $5.5$ points of
+reliability, and lands between the two gates: competent by the O-6 standard
+($0.9287$ with lower bound $0.9167$ above $0.90$) but out of compliance if the
+$0.94$ gate is read as unconditional. The honest statement is therefore that
+the policy is \emph{certified for the prior it was optimised on and robust, not
+certified, under the two hydraulic shifts that matter most}.
+
+\paragraph{What buying the gate back costs.}
+The halved gradient is the hardest shift. Two re-optimisations on that prior
+(both $M_{\text{train}}=256$, one start from $\qq=0$, 140 evaluations) give the
+price of compliance (Table~\ref{tab:shift-opt}): at fixed wells the gate costs
+$18\%$ more water and $9.4\%$ more cost; if the layout is allowed to move, the
+footprint absorbs most of the damage and the cost is $5\%$ more water and
+$2.6\%$ more cost. The cheaper fix is placement again, the capacity ladder's
+lesson one level down. A caveat earned by a failed attempt: the first
+certificate of a re-optimised policy was scored against the nominal well layout
+and returned $0.0752$ ($154/2048$); that run (seeds $619008$--$621055$) is an
+invalid comparison because the policy had been optimised for its own moved
+layout. The layout was pinned for the comparison that counts.
+
+\begin{table}[t]
+\centering
+\caption{Buying back compliance under a halved hydraulic gradient, all on the
+shifted prior. Seeds $621056$--$623103$ (pinned layout) and
+$623104$--$625151$ (layout free), $n=2048$ each. Source:
+\texttt{DOCS/2001\_robustness.md}; \texttt{TEX/results\_3d.tex},
+Table~\texttt{tab:3d-2001-shift-opt}.}
+\label{tab:shift-opt}
+\small
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+design on the halved-gradient prior & total [\mthree] & mean $J$ & reliability ($n=2048$) \\
+\midrule
+nominal policy, unchanged & 107.11 & 758\,235 & $0.9287\ [0.9167,0.9391]$ \\
+re-optimised, layout pinned & 126.56 ($+18\%$) & 829\,007 ($+9.4\%$) & $0.9771\ [0.9696,0.9827]$ \\
+re-optimised, layout free & 112.50 ($+5\%$) & 777\,705 ($+2.6\%$) & $0.9697\ [0.9614,0.9763]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Negative results and what the simulations do not establish}
+\label{sec:results-negative}
+
+The negative results are part of the evidence and are stated here for the
+record rather than left in footnotes.
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{The operator surrogate fails its gate.} Stage O-5 of
+\S\ref{sec:pinn-status} (field $4.10$, cost error $0.198$, speedup
+$15.7\times$) is a failed gate, not an incomplete experiment: the two passing
+metrics are coarse one-sample tests. No three-dimensional PINN or FNO policy
+exists.
+\item \textbf{The wide-box capacity policy cannot be rescued by water.} On the
+$200\times400\times20$\,m box ($131\,072$ cells, $15\,292$ KL modes), both
+cards spend the full $200$~\mthree{} plant capacity over nine wells and reach
+test reliability $0.070$ (T4) and $0.102$ (A100) at $n=128$, certified
+$0.1963$ $[0.1797,0.2141]$ at $n=2048$; expected cost $1.098\times10^6$ against
+$308\times10^3$ for doing nothing, mean cleanup $3279$\,d. The failure is the
+aquifer's, not the search's: the penalised objective improves over no pumping
+and the compass is reallocating rate, not ramping.
+\item \textbf{The level-3 twin is an infrastructure failure and is not
+reported.} Six launches of the $128\times64\times32$ 2001 twin produced zero
+artifacts. Its earlier $128\times64\times32$ point-source run returned
+$\qq^\star=\mathbf{0}$ on the vacuous single-point compliance geometry and its
+record was withdrawn. The architecture cost of
+Table~\ref{tab:level3-cost} is the part of that campaign that is a result.
+\item \textbf{Small samples flatter.} The \texttt{size\_mid} policy read
+$0.833$ on 48 draws, $0.930$ on 128 fresh draws and $0.9204$ on 2048; the
+smoke preset's $0.9995$ is a degenerate plumbing check; the wide-box policy
+read $0.070$ on one sample and $0.196$ on the larger one; the overfit 2-D
+policy read $1.000$ in-run and $0.912$ out of sample. A single-seed FNO/PINN
+number flattered the method three times in this project's record; that is why
+the reporting rule is a median over at least five seeds.
+\item \textbf{The adjoint search is not the certified path.} SLSQP with the
+exact adjoint descends further on the training objective and matches the
+compass on the quick grid, but at $M_{\text{train}}=40$ on the paper grid its
+held-out reliability is $0.875$ against $0.953$, and its basin-seeded run at
+$M_{\text{train}}=128$ reads $0.945$. The derivative is not wrong; the
+surrogate-free search on a finite archive is not yet the better decision
+procedure at these sample sizes.
+\end{enumerate}
+
+What remains outside the evidence is equally explicit. The results cover one
+aquifer geometry and prior family; the robustness statements move one prior
+knob at a time and do not test joint shifts; the compliance lattice is stated
+and swept but not optimised; the rate vector is static (here-and-now); boundary
+and recharge uncertainty are not quantified; and no surrogate has produced a
+certified policy. These limitations are carried into \S\ref{sec:conclusions}.

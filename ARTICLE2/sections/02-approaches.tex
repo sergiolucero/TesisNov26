@@ -1,0 +1,399 @@
+\section{Solution approaches and relevant simplifications}
+\label{sec:approaches}
+
+The stochastic program \eqref{eq:stochprogram} cannot be solved by writing it
+down. Each evaluation of the objective requires $M$ scenario solves; each
+scenario solve is a time-dependent three-dimensional PDE; and the chance
+constraint is nonconvex and nonsmooth in the pumping rates. This part sets out
+the solution hierarchy that makes the problem tractable and states what each
+simplification buys and costs: the verification-first chain of models
+(\S\ref{sec:hierarchy}), the finite-volume discretisation
+(\S\ref{sec:discretisation}), the stochastic inputs
+(\S\ref{sec:kl}), the simplifications and their price
+(\S\ref{sec:simplifications}), the optimisation approaches surveyed and the
+one actually used (\S\ref{sec:algorithms}), and the gates a result must pass
+(\S\ref{sec:gates}).
+
+\subsection{Model hierarchy and the verification-first strategy}
+\label{sec:hierarchy}
+
+The chain of models runs from an analytical one-dimensional problem to the
+three-dimensional aquifer, and each level exists to validate the next rather
+than to be validated by it:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+  \item \textbf{1-D advection--dispersion sandbox.} A homogeneous,
+        non-reactive, the one-dimensional column with a step inlet and the
+        closed-form Ogata--Banks reference solution \citep{ogata1961solution}.
+        This is the only level with an exact analytic answer; it verifies the
+        neural surrogates (PINN, FNO) and the non-dimensional scaling.
+  \item \textbf{2-D finite-volume benchmark.} The $200\times120$\,m,
+        $160\times96$-cell depth-averaged aquifer with the log-normal $K$ field
+        and chance constraints; it is where the stochastic optimisation protocol
+        and the certification rule are established at a cost that allows
+        hundreds of scenarios per evaluation.
+  \item \textbf{3-D finite-volume aquifer.} The full three-dimensional model on
+        the $32\times16\times8$ and $64\times32\times16$ grids, with screened
+        wells and the $\sigma=0.5$ heterogeneous field. The extension from 2-D is
+        verified by extruding a 2-D column to three dimensions and requiring
+        machine-precision agreement (\S\ref{sec:discretisation}).
+  \item \textbf{Scaling grid.} The $128\times64\times32$ (262\,144-cell) grid is
+        used only for the architecture and wall-clock test, not to produce a
+        policy.
+\end{enumerate}
+
+In the 1-D sandbox the equation, boundary conditions and dimensionless variables
+are
+\begin{equation}
+\label{eq:ade_nd}
+\pdd{u}{\tau}+\pdd{u}{\xi}=\frac{1}{\mathrm{Pe}}\pddt{u}{\xi},
+\qquad
+u(\xi,0)=0,\quad u(0,\tau)=1,\quad u(1,\tau)=0,
+\qquad \xi=\frac{x}{L},\ \tau=\frac{tv}{L},\ u=\frac{C}{C_0},
+\end{equation}
+with P\'eclet number $\mathrm{Pe}=vL/D=20$, $\tau_{\max}=0.5$,
+$v=0.1$\,m\,d$^{-1}$, $D=0.5$\,m$^2$\,d$^{-1}$, $L=100$\,m. The reference solution
+\citep{ogata1961solution} is
+\begin{equation}
+\label{eq:ogata_nd}
+u_{\text{ref}}(\xi,\tau)=
+\frac{1}{2}\left[
+\erfc\!\left(\frac{(\xi-\tau)\sqrt{\mathrm{Pe}}}{2\sqrt{\tau}}\right)
++e^{\mathrm{Pe}\,\xi}\,
+\erfc\!\left(\frac{(\xi+\tau)\sqrt{\mathrm{Pe}}}{2\sqrt{\tau}}\right)
+\right].
+\end{equation}
+The inlet step is discontinuous at the entrance corner $(\xi,\tau)=(0,0)$:
+the initial condition imposes $u=0$ while the inlet imposes $u=1$, and
+$u_{\text{ref}}(0,0)=1$. Every continuous ansatz that honours the initial
+condition is zero there, so the corner carries a pointwise error of exactly one
+and a thin band around it is contaminated. In the sandbox the full-grid metric
+and a corner-excluded metric are therefore both reported,
+\begin{equation}
+\label{eq:metric-int}
+E_{\text{rel}}^{\text{int}}
+=\frac{\norm{u_\theta-u_{\text{ref}}}_{2,\Omega_{\text{int}}}}
+       {\norm{u_{\text{ref}}}_{2,\Omega_{\text{int}}}},
+\qquad
+\Omega_{\text{int}}=\{(\xi,\tau):\ \xi>0.05,\ \tau>0.05\},
+\end{equation}
+where $E_{\text{rel}}$ is the same relative $L^2$ error over the full
+$256\times256$ test grid.
+
+\subsection{Forward discretisation}
+\label{sec:discretisation}
+
+The three-dimensional forward model is a cell-centred finite-volume scheme
+\citep{leveque2002finite} implemented once in a self-contained solver that
+every script imports. The flow operator is
+$-\nabla\cdot(K\nabla h)=-\sum_i q_i\delta_{\varepsilon}(\xx-\xx_i)$ on a
+seven-point stencil with harmonic face conductivities, Dirichlet heads on the
+$x$ faces (the regional gradient) and no-flow conditions on the $y$ and $z$
+faces; the linear system is solved by sparse LU on small grids and by batched
+Krylov (BiCGSTAB) on the GPU grids. Wells are regularised Gaussian kernels of
+width $\varepsilon=1.5$ cells with a narrow vertical extent to emulate the
+$6$\,m screened interval. Transport marches implicit Euler with first-order
+upwind advection and a frozen diagonal dispersion tensor; the step is
+$\Delta t=36.5$\,d for $100$ steps ($T=3650$\,d), and the 2001 spin-up adds
+$50$ steps before $t=0$. Each run records the mass ledger
+\eqref{eq:massbalance} as its first acceptance diagnostic.
+
+\begin{table}[t]
+\centering
+\caption{Gates on the three-dimensional forward solver, all asserted in the
+test suite of the reference solver. The extrusion row is the decisive one: a
+column extruded from three dimensions must reproduce the trusted 2-D column to
+machine precision. Source: \texttt{TEX/results\_3d.tex}
+(Table~\texttt{tab:3d-gates}), \texttt{tests/test\_fv3d\_reference.py}.}
+\label{tab:3d-solver-gates}
+\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+property & measured & gate \\
+\midrule
+seepage velocity $K\nabla h/\phi$ & exact & $10^{-12}$ \\
+head invariant across $y,z$ & exact & $10^{-12}$ \\
+Thiem shape, fully penetrating well & $8.1\times10^{-3}$ & $10^{-2}$ \\
+3-D column vs 2-D column (extrusion) & $1.9\times10^{-13}$ & $10^{-9}$ \\
+advection front speed (advective limit) & $1.2\%$ low, $0.8\,\Delta x$ lag & $2\%$ \\
+breakthrough variance $\Rightarrow D_{\text{eff}}$ & $0.24$--$0.31\,D$ & $20\%$ \\
+mass ledger closure (relative) & $10^{-15}$ & $10^{-9}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:3d-solver-gates} records the verification. Two entries deserve
+comment. The front travels at the pore velocity to within $1.2\%$, short by a
+constant $0.8\Delta x$: that is first-order upwinding, not a defect, and the
+gate is stated with the lag. The breakthrough variance implies an effective
+dispersion of $0.24$--$0.31$ of $\alpha_Lv$ at $t=1000$--$3000$\,d, approaching
+the analytical value from below, so the scheme under-disperses rather than
+over-smears. There is deliberately no Ogata--Banks shape gate at this level:
+the analytical solution is a continuous Dirichlet-source step, and comparing it
+against a finite inlet profile gives a relative $L^2$ error of $0.32$ that
+decays to $0.13$ as the profile develops --- a statement about truncation error,
+not about three dimensions. The trustworthy gate for a second implementation is
+agreement with the first.
+
+\subsection{Stochastic inputs and the Karhunen--Lo\`eve expansion}
+\label{sec:kl}
+
+The hydraulic conductivity is a log-normal random field
+\begin{equation}
+\label{eq:KL}
+\log K(\xx,\omega)=\log k_0
++\sum_{k=1}^{n_{KL}}\sqrt{\lambda_k}\,\xi_k(\omega)\,\phi_k(\xx),
+\qquad
+\xi_k\sim\mathcal{N}(0,1)\ \text{i.i.d.},
+\end{equation}
+where $(\lambda_k,\phi_k)$ are the eigenpairs of the covariance kernel with
+correlation lengths $\ell_x,\ell_y,\ell_z$ and the truncation retains $95\%$ of
+the variance. On the $32\times16\times8$ grid $n_{KL}=1419$; on the
+$64\times32\times16$ 2001 grid $n_{KL}=3936$ (capped at $4096$); on the
+$128\times64\times32$ grid $7784$; on the $160\times96$ 2-D grid $1529$. The
+remaining random inputs are the source strength and leak duration, the
+correlation lengths, the hydraulic gradient, the conductivity median and the
+heterogeneity $\sigma$; drawing all of them a priori defines the prior
+distribution over scenarios. Which of them are fixed at their nominal values
+and which are moved is stated per experiment; a prior shift moves one knob at
+a time (\S\ref{sec:results-robustness}).
+
+A scenario archive is a fixed set of $M$ draws saved with its seed range, its
+KL coefficients and its random inputs. The training archive, the test archive
+and every certification band are disjoint; re-using a seed range already named
+in an earlier certificate is an error, not a convenience
+(Appendix~\ref{sec:appendix} lists the bands).
+
+\subsection{Simplifications and their price}
+\label{sec:simplifications}
+
+Table~\ref{tab:simplifications} lists the simplifications that define the
+model, what each one buys, and what it excludes. No simplification is
+presented as harmless; where a measured consequence exists it is named.
+
+\begin{table}[t]
+\centering
+\caption{Model simplifications, what they buy and what they cost. The measured
+column cites the observation in this article or in the repository record where
+one exists.}
+\label{tab:simplifications}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabularx}{\textwidth}{@{}p{3.2cm}p{3.0cm}X X@{}}
+\toprule
+assumption & what it buys & what it excludes & measured consequence \\
+\midrule
+Conservative solute ($R=1$, $\lambda=0$) & linear transport; one species &
+sorbing or reactive plumes & baseline for every result here; retardation enters
+only as $R$ in \eqref{eq:transport} \\
+Saturated single-phase flow, constant density & Darcy linearity; superposition
+\eqref{eq:superposition} & multiphase, density-driven flow & gives
+$\partial\vv/\partial q_i$ at no extra cost \\
+Steady flow, static here-and-now $\qq$ & one flow solve per scenario &
+time-varying or adaptive pumping; transient storage & adjoint is affine in $q$;
+time dependence is in transport only \\
+Fickian dispersion, frozen diagonal tensor & seven-point, stable,
+conservative & off-diagonal hydrodynamic coupling; non-Fickian macrodispersion
+& scheme under-disperses: $D_{\text{eff}}=0.24$--$0.31\,\alpha_Lv$
+(Table~\ref{tab:3d-solver-gates}) \\
+Log-normal $K$ truncated at $n_{KL}$ & finite-dimensional decision space;
+analytic KL modes & unresolved high-frequency log-$K$ variance & retained
+variance $\ge0.95$ is itself a run gate \\
+Regularised well kernel, $\varepsilon=1.5$ cells & smooth sink on the grid;
+screened interval & singular drawdown at the borehole & paper preset mean head
+margin $10.03$\,m against the $-10$\,m limit \\
+Discrete compliance lattice ($4\times3$ points in 2001) & finite max in
+\eqref{eq:G} & continuous compliance over the plume footprint & the single
+point at $x=185$\,m made $\qq=0$ comply; the lattice makes the problem
+non-vacuous \\
+Deterministic boundary conditions & fixed head and no-flux faces & recharge
+and boundary-head uncertainty & not quantified; listed in \S\ref{sec:limits} \\
+One geometry and prior family & one validated solver chain & other
+geologies, boundary conditions, well layouts & O-6 moves one prior knob at a
+time (\S\ref{sec:results-robustness}) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Solution approaches and why they were simplified}
+\label{sec:algorithms}
+
+The literature on groundwater management offers both simulation--optimisation
+approaches for pump-and-treat \citep{gorelick1983,wagner1995,mayer2002,ahlfeld2000}
+and the classical hydrogeological models on which they rest
+\citep{bear1972,freeze1979,zheng2002applied,thiem1906}; the stochastic
+programming side offers sample-average approximation (SAA), scenario
+decomposition and chance-constrained reformulations
+\citep{shapiro2009,birge2011,kleywegt2002,rockafellar2000}. What was actually
+implemented was chosen against three constraints: each candidate rate vector
+needs $M$ PDE solves, the chance constraint is nonsmooth, and the scenario
+archive can only afford a few hundred solves per evaluation.
+
+\paragraph{Chance-constraint reformulations.}
+The exact mixed-integer form introduces one binary $z_m$ per scenario,
+\begin{equation}
+\label{eq:minlp}
+\sum_{m=1}^{M}z_m\ge(1-\alpha)M,
+\qquad
+G(\qq,\omega^m)\le M_G(1-z_m),
+\qquad z_m\in\{0,1\},
+\end{equation}
+which is a mixed-integer nonlinear program with $M$ binaries and $M$ PDE
+constraints; it is useful only for tiny $N_w$ and moderate $M$, and even then
+the PDE evaluations dominate. The conditional-value-at-risk reformulation
+\begin{equation}
+\label{eq:cvarM}
+\Cvar_{1-\alpha}^{M}(G)
+=\min_{\eta\in\R}\left\{
+\eta+\frac{1}{\alpha M}\sum_{m=1}^{M}
+\bigl(G(\qq,\omega^m)-\eta\bigr)_+
+\right\}
+\end{equation}
+is conservative relative to the chance constraint and is the one used, in its
+squared-hinge penalised form of \eqref{eq:hinge}. A smooth sigmoid
+approximation to the indicator was available but not needed: the penalised
+objective is already smooth except at the kink $\Cvar=0$, which the
+derivative-free search tolerates. The reported convergence of the
+sample-average objective and compliance probability at fixed $\qq$ is gate
+O2 (\S\ref{sec:gates}).
+
+\paragraph{Optimisation algorithms.}
+Four families were considered.
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \textbf{Pattern (compass) search} with capacity projection and
+trust-region step halving is the operational method. Each sweep evaluates the
+$2N_w$ coordinate moves (18 candidates for nine wells)---batched into one
+linear solve on a GPU---accepts the best improving move, and halves the step
+after a sweep fails, down to the rate resolution $3.125$\,m$^3$/d. It needs no
+gradient and tolerates the noise of a finite archive; its weakness is that the
+lattice of reachable designs is coarse relative to the plume, so it spends its
+first four sweeps on the same $4\times12.5$~\mthree{} design.
+\item \textbf{Constrained SLSQP with the exact discrete adjoint.} The
+transport step is implicit Euler with an operator $A(\qq)$ affine in the rates
+(upwind coefficients are linear in velocity, velocity linear in head, head
+linear in $\qq$), so one backward sweep,
+\begin{equation}
+\label{eq:adjoint}
+A^{\top}\lambda_k=\varsigma\,\lambda_{k+1}+S_k,
+\qquad
+\frac{\partial L}{\partial q_i}
+=\sum_k\lambda_k\cdot\frac{\partial A}{\partial q_i}C_k,
+\end{equation}
+delivers every gradient component for the price of one extra forward run,
+independent of the number of wells. The gradient agrees with central
+differences to $10^{-4}$ in the cost and $10^{-3}$ in the CVaR constraint
+(gate O1); upwinding is only piecewise linear, so the derivative freezes the
+upwind pattern at the operating point, and a stencil derivative built from the
+well's own rate instead mispredicts it by up to $75\%$ on the cells where the
+two disagree in sign. SLSQP descends further on the training objective but, on
+the paper grid with $M_{\text{train}}=40$, lands on a design whose held-out
+reliability is $0.875$ against the compass's $0.953$: the derivative finds the
+cheap basin, the held-out ensemble then disagrees.
+\item \textbf{A linear program over measured sensitivities} (Pyomo + HiGHS,
+trust-region re-linearisation): one finite-difference perturbation of each
+well gives the sensitivity of the compliance trace, and the design becomes a
+small LP with a Rockafellar--Uryasev slack. On the quick grid it costs 24
+simulator evaluations and lands within $3.4\%$ of a 200-evaluation compass
+run at the same held-out reliability ($126/128$). On the paper grid it fails
+because the compliance response is \emph{not separable} in the pumping pattern:
+four wells at $12.5$~\mthree{} pass, eight wells at $5$~\mthree{} fail, and its
+first trust-region step (eight wells at $5$~\mthree{}) was predicted compliant
+with zero slack yet violated in $95\%$ of training scenarios, with CVaR
+$+5.57$\,mg\,L$^{-1}$.
+\item \textbf{Decomposition and global methods.} Progressive hedging,
+L-shaped/Benders and scenario aggregation \citep{rockafellar1991,watson2011,
+vanslyke1969,benders1962} and metaheuristics such as CMA-ES or mesh-adaptive
+direct search \citep{hansen2016,audet2006mesh,conn2009} were surveyed but not
+adopted: the archive evaluations, not the master problem, are the wall, and
+the chance constraint couples all scenarios through one nonsmooth tail.
+\end{enumerate}
+
+Table~\ref{tab:optimisers} and Figure~\ref{fig:opt-paths} compare the two
+methods that were actually run side by side.
+
+\begin{table}[t]
+\centering
+\caption{Pattern search (compass) against constrained SLSQP with the exact
+adjoint, on matched archives and the same held-out fields. Top: quick grid
+($20\times10\times5$, $n_{KL}=557$, six wells, $M_{\text{train}}=40$,
+$\alpha M=2$, 128 held-out fields). Bottom: paper grid
+($32\times16\times8$, $n_{KL}=1419$, nine wells, $M_{\text{test}}=128$). The
+two rows at $M_{\text{train}}=40$ and $128$ cost about the same wall clock.
+Source: \texttt{TEX/results\_3d.tex} Tables
+\texttt{tab:3d-optimiser}, \texttt{tab:3d-optimiser-paper}.}
+\label{tab:optimisers}
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+grid & method & calls & wall (s) & penalised $f$ & test reliability \\
+\midrule
+quick & compass, from zero & 121 & --- & 403\,424.0 & 0.992 \\
+quick & SLSQP with adjoint & 46 & --- & 403\,548.9 & 0.992 \\
+quick & do nothing & 0 & --- & --- & 0.641 \\
+\midrule
+paper, $M=40$ & compass, from zero & 200 & 2\,167 & 539\,311.0 & 0.953 \\
+paper, $M=40$ & SLSQP, from zero & 15 & 2\,064 & 449\,434.5 & 0.875 \\
+paper, $M=128$ & compass, from zero & 200 & 280 & 540\,601.4 & 0.953 \\
+paper, $M=128$ & SLSQP, from basin & 9 & 2\,780 & 457\,881.7 & 0.945 \\
+paper & do nothing & 0 & --- & --- & 0.000 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.92\linewidth]{opt_paths.png}
+\caption{The two search shapes on the paper grid. Left: the compass holds one
+$4\times12.5$~\mthree{} design for its first 49 evaluations and gains $2\%$
+over the remaining 151; at $M_{\text{train}}=128$ (dashed) it follows the same
+path and ends $0.2\%$ higher. Right: SLSQP with the exact adjoint at
+$M_{\text{train}}=128$ alternates between a slightly violating design and an
+exactly feasible one because the empirical CVaR is a mean over six tail fields.
+Source: \texttt{TEX/figs/opt\_paths.png}, generated from the run logs.}
+\label{fig:opt-paths}
+\end{figure}
+
+\subsection{Verification gates and reproducibility}
+\label{sec:gates}
+
+A run is not a result until it passes the gates of
+Table~\ref{tab:gates}. The gate definitions are deliberately conservative: they
+catch the failure modes that change a decision, not the ones that flatter a
+solver. A run is ``solved'' only when O0--O4 and O7 are green; a
+production or reporting claim also requires the robustness (O5) and speedup
+(O6) gates.
+
+\begin{table}[t]
+\centering
+\caption{Optimization acceptance gates. Source:
+\texttt{TEX/optimization.tex}, Table~\texttt{tab:optgates}.}
+\label{tab:gates}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{}lX X@{}}
+\toprule
+gate & check & threshold \\
+\midrule
+O0 & deterministic forward regression: single well, homogeneous $K$, Thiem/method of manufactured solutions/FV reference & existing G2.x/G3.x gates green \\
+O1 & adjoint gradient versus central finite difference & relative error $\le10^{-4}$ (double precision) \\
+O2 & SAA convergence at fixed $\qq$: objective and compliance probability versus $M$ & relative standard error $\le1\%$; probability error $\le1\%$ \\
+O3 & surrogate versus FV on held-out scenarios and near the candidate policy & field relative $L^2\le5\%$; cost error $\le2\%$; cleanup-time error $\le5\%$ \\
+O4 & out-of-sample optimality: training SAA versus independent test archive & objective gap $\le5\%$; reliability $\ge1-\alpha-1\%$ \\
+O5 & robustness under distribution shift (correlation length, $\sigma_G$, source strength) & reliability $\ge1-\alpha-5\%$; cost degradation $\le20\%$ \\
+O6 & surrogate speedup at comparable decision accuracy & $\ge100\times$ \\
+O7 & reproducibility: same config, seed and archive & identical metrics within floating-point tolerance \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Three conventions make the gate record auditable. First, one self-contained
+solver is the reference implementation; scripts import it rather than fork
+it. Second, every run writes a manifest (\texttt{run\_config.json}), the policy
+(\texttt{policy.json}) and the metrics (\texttt{metrics.json}), and the
+certifier rebuilds the exact problem from those three files---grid, aquifer,
+KL basis, wells and cost model---before re-scoring only the chosen $\qq^\star$.
+Third, seeds are tracked by band, so no certificate can quietly re-test the
+scenarios the search saw. The compute regime is part of the record: the GPU is
+a rented T4 (16\,GB, float32) or A100 (float64) on Colab, and the large grids
+are evaluated only there, with chunked batches (\texttt{--batch-chunk},
+\texttt{--flow-chunk}) because the compiler does not warn before an
+out-of-memory kill.

@@ -1,0 +1,401 @@
+\section{The hydrological problem: governing PDEs and optimisation criteria}
+\label{sec:problem}
+
+A pump-and-treat remediation design is not a single simulation but a decision
+made under uncertainty. The well rates must be fixed before the conductivity
+field is known; the aquifer that results must keep the concentration below a
+regulatory limit at every monitored location throughout a compliance window;
+and the design that does so at the lowest expected cost must be distinguished
+from a design that merely looked safe on the scenarios the optimizer happened
+to draw. This part states that problem completely: the aquifer and its
+geometry (\S\ref{sec:geometry}), the flow and transport equations
+(\S\ref{sec:flow}--\ref{sec:transport}), the compliance condition and chance
+constraints (\S\ref{sec:compliance}), the cost functional and the stochastic
+program (\S\ref{sec:program}), and the statistical criteria by which any
+claimed answer is judged (\S\ref{sec:answer}). Later parts refer back to the
+definitions here and do not restate them.
+
+\begin{table}[t]
+\centering
+\caption{Reference configuration of the three-dimensional remediation problem
+(the \texttt{paperGPU} / \texttt{paperGPU\_2001} specification). The two grid
+rows are the thesis grids; the finest grid used for scaling tests is
+$128\times64\times32$. Values are the committed run specifications
+(\texttt{SCRIPTS/\_shift\_opt\_spec.json}, \texttt{full3D\_colab\_run.py}).}
+\label{tab:parameters}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}llll@{}}
+\toprule
+quantity & symbol & value & unit \\
+\midrule
+domain & $\Omega$ & $200\times100\times20$ & m \\
+grid (reference) & $n_x\times n_y\times n_z$ & $64\times32\times16=32\,768$ & cells \\
+grid (thesis ``paper'') & & $32\times16\times8=4\,096$ & cells \\
+porosity & $\phi$ & $0.3$ & -- \\
+retardation, decay & $R$, $\lambda$ & $1$, $0$ & -- \\
+conductivity (median) & $k_0$ & $10$ & m\,d$^{-1}$ \\
+heterogeneity & $\sigma$ & $0.5$ & -- \\
+anisotropy & $K_v/K_h$ & $0.1$ & -- \\
+correlation lengths & $\ell_x,\ell_y,\ell_z$ & $20,20,6$ & m \\
+regional gradient & $i$ & $0.001$ & m\,m$^{-1}$ \\
+KL modes (95\%) & $n_{KL}$ & $3936$ (cap $4096$) & -- \\
+dispersivities & $\alpha_L,\alpha_{TH},\alpha_{TV}$ & $5$, $0.5$, $0.05$ & m \\
+source position & $\xx_s$ & $(30,50,10)$ & m \\
+source rate / strength / duration & $q_s$, $C_s$, $t_s$ & $10$, $100$, $365$ & \mthree, mg\,L$^{-1}$, d \\
+step, horizon & $\Delta t$, $T$ & $36.5$, $3650$ & d \\
+``2001'' unpumped spin-up & $T_{\text{hist}}$ & $5$ & yr \\
+candidate wells & $N_w$ & $9$ (screened $z=7$--$13$\,m) & -- \\
+rate limits & $q_{\max}$, $Q_{\max}$ & $50$, $200$ & \mthree \\
+well-kernel width & $\varepsilon$ & $1.5$ & cells \\
+compliance limit & $C_{\text{reg}}$ & $1.0$ & mg\,L$^{-1}$ \\
+compliance lattice (2001) & $\mathcal{M}_c$ & $4\times3$, $x\in[45,100]$, $y\in[10,90]$ & m \\
+compliance window & & last fifth: $[0.8T,T]$ & d \\
+chance levels & $\alpha$, $\alpha_h$ & $0.05$, $0.01$ & -- \\
+minimum head & $h_{\min}$ & $-10$ & m \\
+cost weights & $c_e,c_w,c_m,c_\tau,c_{\text{fail}}$ & $1,1,1,1,10$ & -- \\
+penalty weights & $\rho_g,\rho_h$ & $10^{6}$ & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Physical setting and geometry}
+\label{sec:geometry}
+
+\begin{assumption}[aquifer and flow regime]
+\label{ass:aquifer}
+The aquifer is confined, water-saturated, single-phase and of constant density;
+flow obeys Darcy's law with a spatially heterogeneous, anisotropic hydraulic
+conductivity $K$ that is log-normally distributed around the median $k_0$ with
+correlation lengths $\ell_x,\ell_y,\ell_z$ and standard deviation $\sigma$ of
+$\log K$, and with vertical anisotropy $K_v=\kappa K_h$; transport is of a
+conservative, non-sorbing, non-decaying solute in local advective--dispersive
+equilibrium.
+\end{assumption}
+
+The domain is the rectangular box $\Omega=(0,L_x)\times(0,L_y)\times(0,L_z)$
+with $L_x=200$\,m, $L_y=100$\,m and $L_z=20$\,m. The reference discretisation
+uses $64\times32\times16$ cell-centred finite volumes (cell size
+$3.125\times3.125\times1.25$\,m) and the thesis ``paper'' grid uses
+$32\times16\times8$; a $128\times64\times32$ grid (262\,144 cells) is used for
+the architecture scaling test. The two-dimensional benchmark of
+\S\ref{sec:results-2d} is a $200\times120$\,m aquifer on $160\times96$ cells
+with $\sigma=0.65$, $\ell=15$\,m and $n_{KL}=1529$.
+
+Nine candidate wells of negligible radius but finite screened interval
+($z=7$--$13$\,m, the middle $30\%$ of the thickness) sit in a lattice placed
+on the design plume, so their coordinates follow the preset: on the thesis
+paper grid the lattice spans roughly $x=72$--$178$\,m, while on the 2001 preset
+it is a hexagon around the spun-up field spanning $x=64.44$--$133.56$\,m with
+$y\in\{27.84,51.78,75.72\}$\,m. The source is
+at $(30,50,10)$\,m and releases $10$~\mthree{} at $100$\,mg\,L$^{-1}$ for
+$365$\,d. For the ``2001'' scenario defined in \S\ref{sec:compliance}, the
+source is left on for its usual year while the wells do not pump, and the
+transport continues for a total of five years ($T_{\text{hist}}=5$\,yr,
+$50$ steps of $36.5$\,d), leaving an expanding contaminant field at
+$t=0$; the source is then removed and the remediation horizon begins.
+All parameters are collected in Table~\ref{tab:parameters}.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.80\linewidth]{well_layout_3d.png}
+\caption{Depth-averaged mean concentration of the three-dimensional design
+plume on the $32\times16\times8$ grid with the nine candidate wells
+(triangles). The optimizer activates four of them, the wells adjacent to the
+plume core; the wells draw from a $6$\,m screened interval, not the full
+$20$\,m thickness. Source: committed well-layout figure of the 3-D chapter
+(\texttt{TEX/figs/well\_layout\_3d.png}).}
+\label{fig:geometry}
+\end{figure}
+
+\subsection{Flow model}
+\label{sec:flow}
+
+For a fixed realisation $\omega$ of the conductivity field and a fixed vector
+of well rates $\qq=(q_1,\dots,q_{N_w})$, the hydraulic head $h(\xx,t)$ obeys
+\begin{equation}
+\label{eq:flow}
+S_s\pdd{h}{t}
+-\nabla\cdot\bigl(K(\xx,\omega)\nabla h\bigr)
+= W_b(\xx,t)
+-\sum_{i=1}^{N_w} q_i\,\delta_{\varepsilon}(\xx-\xx_i),
+\qquad \xx\in\Omega,\ t\in(0,T],
+\end{equation}
+with Darcy flux and pore velocity
+\begin{equation}
+\label{eq:darcy}
+\ww=-K\nabla h,
+\qquad
+\vv=\frac{\ww}{\phi}.
+\end{equation}
+Here $S_s$ is the specific storage, $W_b$ a background source or recharge
+(positive for injection), and $\delta_{\varepsilon}$ a regularised
+three-dimensional delta of width $\varepsilon$ (a normalised Gaussian kernel
+whose vertical extent emulates the screened interval). Dirichlet heads
+impose the regional gradient on the $x$ faces and no-flow conditions hold on
+the $y$ and $z$ faces. The baseline uses steady flow, $S_s\partial_t h=0$.
+
+The steady flow equation is linear in $\qq$ for a fixed $K$ and fixed boundary
+data, so
+\begin{equation}
+\label{eq:superposition}
+h(\xx;\qq,\omega)=h^{(0)}(\xx,\omega)+\sum_{i=1}^{N_w}q_i\,h^{(i)}(\xx,\omega),
+\qquad
+\vv(\xx;\qq,\omega)=\vv^{(0)}(\xx,\omega)+\sum_{i=1}^{N_w}q_i\,\vv^{(i)}(\xx,\omega),
+\end{equation}
+where $h^{(0)}$ and $\vv^{(0)}$ are the unpumped response and $h^{(i)}$,
+$\vv^{(i)}$ the response to a unit rate at well $i$. One discrete flow solve
+per scenario (for all $N_w+1$ right-hand sides) therefore gives the velocity
+for every candidate rate vector, and the derivative
+$\partial\vv/\partial q_i=\vv^{(i)}$ needed by the adjoint and by any
+over-sensitivity approximation.
+
+Drawdown is controlled through the head violation
+\begin{equation}
+\label{eq:H}
+H(\qq,\omega)=\min_{\xx_o\in\mathcal{O}_h}\ \min_{t\in(0,T]}
+\bigl(h(\xx_o,t;\qq,\omega)-h_{\min}(\xx_o)\bigr),
+\end{equation}
+so $H\ge0$ means the head never falls below the limit $h_{\min}=-10$\,m at the
+observation locations $\mathcal{O}_h$.
+
+\subsection{Transport model}
+\label{sec:transport}
+
+The dissolved concentration $C(\xx,t)$ obeys the advection--dispersion--reaction
+equation
+\begin{equation}
+\label{eq:transport}
+R\phi\pdd{C}{t}
++\nabla\cdot(\phi\vv C)
+-\nabla\cdot(\phi\DD\nabla C)
++\lambda R\phi C
+=S_b(\xx,t),
+\end{equation}
+where $R=1+\rho_b K_d/\phi$ is the retardation factor, $\lambda\ge0$ the
+first-order decay rate, and $S_b$ a source term. Because $\vv$ includes the
+pumping, the well sink appears through the divergence of the advective flux,
+\begin{equation}
+\label{eq:divv}
+\nabla\cdot(\phi\vv C)
+=\phi\vv\cdot\nabla C
++C\,\nabla\cdot(\phi\vv),
+\qquad
+\nabla\cdot(\phi\vv)
+=-\sum_{i=1}^{N_w}q_i\delta_{\varepsilon}(\xx-\xx_i),
+\end{equation}
+so a finite-volume discretisation removes mass consistently at the well
+cells; a non-conservative form requires the explicit sink
+$-\sum_i q_iC\delta_{\varepsilon}$ and omitting it is a silent mass-balance
+error. The dispersion tensor is
+\begin{equation}
+\label{eq:D2}
+\DD=\alpha_T|\vv|\mathbf{I}
++(\alpha_L-\alpha_T)\frac{\vv\vv^{\top}}{|\vv|}
++D_m\tau_m\mathbf{I},
+\end{equation}
+with longitudinal and transverse dispersivities $\alpha_L,\alpha_T$ (in three
+dimensions a horizontal and a vertical transverse value) and the molecular
+term absorbed into the transverse coefficient. The boundary and initial
+conditions are
+\begin{equation}
+\label{eq:transportbc}
+\begin{aligned}
+C&=C_{\mathrm{in}}(\xx,t,\omega) &&\text{on }\Gamma_{\mathrm{in}},\\
+\DD\nabla C\cdot\mathbf{n}&=0 &&\text{on }\Gamma_{\mathrm{out}}\cup\Gamma_N,\\
+C(\xx,0)&=C_0(\xx,\omega) &&\text{in }\Omega,
+\end{aligned}
+\end{equation}
+with $C_0=0$ for the point-source problem and $C_0$ the five-year spun-up
+field for the 2001 problem.
+
+For the conservative baseline used throughout ($R=1$, $\lambda=0$) the global
+mass balance is
+\begin{equation}
+\label{eq:massbalance}
+\frac{\dd}{\dd t}\int_\Omega\phi C\dd\xx
+=\int_\Omega S_b\dd\xx
+-\int_{\Gamma_{\mathrm{out}}}\phi\vv\cdot\mathbf{n}\,C\dd A
+-\sum_{i=1}^{N_w}q_i\,C(\xx_i,t).
+\end{equation}
+Equation~\eqref{eq:massbalance} is the primary forward diagnostic: a policy
+that looks cheap because its solver violates mass balance is not a solution.
+
+\subsection{Compliance, monitoring and chance constraints}
+\label{sec:compliance}
+
+For a scenario $\omega$ define the compliance violation
+\begin{equation}
+\label{eq:G}
+G(\qq,\omega)
+=\max_{\xx_c\in\mathcal{M}_c}\ \max_{t\in[T_c,T]}
+\bigl(C(\xx_c,t;\qq,\omega)-C_{\text{reg}}\bigr),
+\end{equation}
+so $G\le0$ means compliance at every monitoring location and every time in the
+regulatory window $[T_c,T]$. The cleanup time is
+\begin{equation}
+\label{eq:cleanuptime}
+\tau_c(\qq,\omega)
+=\inf\left\{t\ge0:\
+\max_{\xx_c\in\mathcal{M}_c}C(\xx_c,t;\qq,\omega)\le C_{\text{reg}}\right\},
+\end{equation}
+with $\tau_c=+\infty$ if the set is empty; in the regulatory-window form the
+running maximum is taken over $[T_c,T]$ and $G$ is evaluated there. The
+probabilistic constraints are
+\begin{equation}
+\label{eq:chance}
+\Prob\bigl(G(\qq,\omega)\le0\bigr)\ge1-\alpha,
+\qquad
+\Prob\bigl(H(\qq,\omega)\ge0\bigr)\ge1-\alpha_h,
+\end{equation}
+with $\alpha=0.05$ for concentration and $\alpha_h=0.01$ for drawdown.
+
+\paragraph{The monitoring geometry is part of the problem.}
+The original 2001 problem kept the single compliance point of the earlier
+chapters at $x=185$\,m, $y=50$\,m. With five years of unpumped spreading that
+point is numerically zero: the measured unpumped profile on the level-3 grid
+peaks near $x=87.5$\,m at $C\approx472$\,mg\,L$^{-1}$ and is zero for every
+$x\ge112$\,m. Doing nothing therefore complied, and the optimizer returned
+$\qq=\mathbf{0}$ as the correct answer to the wrong question. The compliance
+condition was replaced by the monitoring lattice
+$\mathcal{M}_c$: four points in $x$ spanning $45$--$100$\,m
+($45,63.33,81.67,100$\,m), three in $y$ spanning $10$--$90$\,m
+($10,50,90$\,m), at the mid-plane depth $z=10$\,m, twelve record cells in all.
+On that lattice the same instance is not vacuous: at $\qq=\mathbf{0}$ the worst
+realisation violates by $G\approx6$\,mg\,L$^{-1}$ on the $64\times32\times16$
+grid and by $G\approx150$ on the finest grid, and full pumping complies with
+room to spare. The lesson generalises beyond this instance: \emph{a chance
+constraint is only as meaningful as the set of locations at which it is
+evaluated}, and the set that is right for a point source is not right for a
+plume that has been allowed to spread for years. Figure~\ref{fig:2001-layout}
+shows the spun-up field and the lattice.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.78\linewidth]{t2001_a100f64_well_layout.png}
+\caption{The ``2001'' problem on the $64\times32\times16$ grid (A100 run): the
+contaminant field after five unpumped years and its nine candidate wells
+(triangles), a hexagon placed on the spun-up field. The twelve-point
+monitoring lattice used for this problem covers $x\in[45,100]$\,m and
+$y\in[10,90]$\,m at the mid-plane depth. ``2001'' is a codename for the
+scenario ``let a plume expand for years, then try to remove it'', not a
+published benchmark. Source: 2001 chapter figure
+(\texttt{TEX/figs/t2001\_a100f64\_well\_layout.png}).}
+\label{fig:2001-layout}
+\end{figure}
+
+\subsection{Cost functional and the stochastic program}
+\label{sec:program}
+
+For one scenario and an admissible rate vector, the cost is
+\begin{equation}
+\label{eq:cost}
+J(\qq,\omega)=J_{\text{pump}}+J_{\text{treat}}+J_{\text{res}}+J_{\text{time}},
+\end{equation}
+where
+\begin{align}
+J_{\text{pump}}
+&=\sum_{i=1}^{N_w}\int_0^T
+c_e\,q_i\,\bigl(h_{\text{ref}}-h(\xx_i,t;\qq,\omega)\bigr)_+\dd t,
+\label{eq:Jpump}\\
+J_{\text{treat}}
+&=\sum_{i=1}^{N_w}\int_0^T
+c_w\,q_i\,C(\xx_i,t;\qq,\omega)\dd t,
+\label{eq:Jtreat}\\
+J_{\text{res}}
+&=c_m\int_\Omega\phi R\,C(\xx,T;\qq,\omega)\dd\xx,
+\label{eq:Jres}\\
+J_{\text{time}}
+&=c_\tau\min\bigl(\tau_c(\qq,\omega),T\bigr)
++c_{\text{fail}}\,\ind\{\tau_c(\qq,\omega)>T\}.
+\label{eq:Jtime}
+\end{align}
+The treatment term couples the rate to the concentration arriving at the well;
+the residual term prices contamination left in the aquifer at $T$; the time
+term rewards reaching compliance early and penalises failing to reach it.
+The admissible set is
+\begin{equation}
+\label{eq:Qad}
+\mathcal{Q}_{\text{ad}}
+=\Bigl\{\qq\in\R^{N_w}:\ 0\le q_i\le q_{\max},\ 
+\sum_{i=1}^{N_w}q_i\le Q_{\max}\Bigr\},
+\qquad q_{\max}=50\ \mathrm{m^3/d},\ Q_{\max}=200\ \mathrm{m^3/d},
+\end{equation}
+and the state is required to solve the flow and transport equations almost
+surely. With these definitions the problem is
+\begin{equation}
+\label{eq:stochprogram}
+\boxed{
+\begin{aligned}
+\min_{\qq\in\mathcal{Q}_{\text{ad}}}\quad
+& \E\bigl[J(\qq,\omega)\bigr]\\
+\text{s.t.}\quad
+& \Prob\bigl(G(\qq,\omega)\le0\bigr)\ge1-\alpha,\\
+& \Prob\bigl(H(\qq,\omega)\ge0\bigr)\ge1-\alpha_h,\\
+& (h,C)(\cdot,\cdot;\qq,\omega)=\mathcal{S}(\qq,\omega)
+  \quad\text{a.s. }\omega\in\Theta,
+\end{aligned}}
+\end{equation}
+where $\mathcal{S}$ denotes the flow--transport solution operator and
+$\Theta$ the probability space of the random inputs. The pumping vector is
+\emph{here-and-now}: it is chosen before $\omega$ is observed and is not adapted
+to the realised conductivity field.
+
+\paragraph{Risk-averse reformulation.}
+The chance constraint of \eqref{eq:chance} is handled through the conditional
+value-at-risk of the violation,
+\begin{equation}
+\label{eq:cvar}
+\Cvar_{\alpha}(X)
+=\min_{\eta\in\R}\left\{
+\eta+\frac{1}{\alpha}\,\E\bigl[(X-\eta)_+\bigr]
+\right\},
+\end{equation}
+whose empirical counterpart on $M$ scenarios is
+$\Cvar_\alpha^M(X)=\min_\eta\{\eta+(\alpha M)^{-1}\sum_m(X_m-\eta)_+\}$
+\citep{rockafellar2000}. In practice the search minimises the penalised
+objective
+\begin{equation}
+\label{eq:hinge}
+F(\qq)=\E[J]+\rho_g\bigl[\Cvar_\alpha(G(\qq,\cdot))\bigr]_+^2
++\rho_h\bigl[\Cvar_{\alpha_h}(-H(\qq,\cdot))\bigr]_+^2,
+\qquad \rho_g=\rho_h=10^6,
+\end{equation}
+in units where $G$ is in mg\,L$^{-1}$ and $J$ in the cost units of
+\eqref{eq:cost}. Because the squared hinge is flat at its own boundary
+($\partial F/\partial q=0$ where $\Cvar=0$), the search has no incentive to buy
+margin it cannot see; \S\ref{sec:results-2001} shows what that costs at a
+small archive.
+
+\subsection{What counts as an answer}
+\label{sec:answer}
+
+A reliability $\hat p$ measured on $n$ scenarios is reported with its Wilson
+score interval \citep{wilson1927probable},
+\begin{equation}
+\label{eq:wilson}
+\hat p_{\pm}=
+\frac{\hat p+\frac{z^2}{2n}
+ \pm z\sqrt{\frac{\hat p(1-\hat p)}{n}+\frac{z^2}{4n^2}}}
+     {1+\frac{z^2}{n}},
+\qquad z=1.95996 .
+\end{equation}
+A policy is \emph{certified compliant} only when the lower bound of the
+interval clears the gate $1-\alpha-1\%=0.94$; a point estimate that clears
+while the lower bound falls below is \emph{straddling} and the verdict is
+indistinguishable from the gate; a policy whose upper bound lies below the gate
+is \emph{rejected with confidence}. The gate is stricter than the requirement
+by one percentage point because a 0.94 requirement checked on a finite sample
+needs a margin for sampling error, and at $n=128$ the interval half-width is
+$\pm5$ points, twice the margin being tested.
+
+Certification draws fresh scenario seeds, disjoint from training and test
+seeds and from every earlier certificate. The bands used in this article are:
+training seeds $1000+$ (and $9000+$ for the replica), test seeds $500000+$
+($700000+$ for the replica), and certification bands $600000+$,
+$604096$--$608192$, $609216$--$611263$, $614400$--$616447$,
+$616448$--$619007$ and $621056$--$625151$; they are listed with their jobs in
+Appendix~\ref{sec:appendix}. Every quantitative claim is labelled by evidence
+class: \emph{single} (one seed or one run, quoted only with that label),
+\emph{multi-seed} (median and interquartile range over $N\ge5$ seeds), or
+\emph{certified} (fresh held-out scenarios with a Wilson interval).

@@ -1,0 +1,36 @@
+\begin{abstract}
+\noindent
+Pump-and-treat remediation of a contaminated aquifer is a
+chance-constrained, PDE-constrained stochastic optimisation problem: the
+pumping policy must be chosen before the conductivity field is known, and the
+probability that the plume complies at every monitoring location in the
+regulatory window enters the constraints. We formulate this problem for a
+three-dimensional confined aquifer with nine screened wells, a log-normal
+conductivity field truncated through its Karhunen--Lo\`eve expansion, and a
+compliance condition evaluated on a monitoring lattice over the plume
+footprint; the cost functional combines pumping, treatment, residual
+contamination and cleanup time. The formulation is stated with its
+finite-volume discretisation, the simplifications it makes and what each
+simplification costs, and an explicit gate hierarchy (O0--O7) that a
+stochastic result must pass before it is called solved. A physics-informed
+neural network (PINN) path is presented as a candidate forward solver inside
+the sample-average approximation: the 1-D PINN is verified against the
+Ogata--Banks solution (median relative $L^2$ error $1.61\times10^{-2}$ over
+five seeds), the operator-learning extension fails its 2-D accuracy and
+speedup gates, and the certified 3-D results therefore come from the
+finite-volume solver. On fresh held-out scenarios ($n=2048$) the cheapest
+certifiably compliant policy found extracts $107.11$~\mthree{} and achieves
+reliability $0.9844$ with Wilson interval $[0.9780,0.9889]$; the other
+concentrated rungs ($76.17$, $85.94$) and the uniform rungs at $90$, $112.5$,
+$135$ and $180$~\mthree{} are certifiably non-compliant, while the $200$
+uniform rung straddles the gate; the
+archive-size response is non-monotone ($0.8975$, $0.8911$, $0.9844$ for
+$M_{\text{train}}=64,128,256$), a pre-registered replica at $137.50$~\mthree{}
+certifies at $0.9873$, and the policy clears the $0.90$ robustness floor under ten
+one-knob prior shifts. Reliability is a property of the policy; the CVaR tail
+is a property of the sample.
+
+\medskip
+\noindent\textbf{Keywords:} groundwater remediation; pump-and-treat;
+chance-constrained optimisation; physics-informed neural networks.
+\end{abstract}

@@ -1,6 +1,8 @@
 # ARTICLE2/PLAN.md — Stochastic Chance-Constrained Pump-and-Treat Remediation with Physics-Informed Neural Networks
 
-**Status:** plan only (2026-12-15). No article prose yet.
+**Status:** first full draft built (2026-12-15): 36-page PDF, 5 parts + appendix,
+0 undefined references/citations, 0 overfull boxes over 10 pt. See `README.md`,
+`EVIDENCE.md`, `SOURCE_MAP.md`.
 **Working title:** *Physics-Informed Stochastic Optimization of Pump-and-Treat
 Groundwater Remediation: Formulation, Verified Simplifications and Certified
 Policies*

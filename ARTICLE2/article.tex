@@ -1,0 +1,84 @@
+% ======================================================================
+% article.tex — master document, "Physics-Informed Stochastic Optimization
+% of Pump-and-Treat Groundwater Remediation".
+% Build:  make            (latexmk -pdf article.tex)
+% Plan:   PLAN.md   Evidence: EVIDENCE.md   Sources: SOURCE_MAP.md
+% ======================================================================
+\documentclass[11pt]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{siunitx}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[round,numbers]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue]{hyperref}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+
+\graphicspath{{figs/}}
+
+% ---------------------------------------------------------------- shortcuts
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\Cvar}{\mathrm{CVaR}}
+\newcommand{\ind}{\mathbb{I}}
+\newcommand{\xx}{\mathbf{x}}
+\newcommand{\vv}{\mathbf{v}}
+\newcommand{\ww}{\mathbf{w}}
+\newcommand{\DD}{\mathbf{D}}
+\newcommand{\qq}{\mathbf{q}}
+\newcommand{\dd}{\,\mathrm{d}}
+\newcommand{\pdd}[2]{\frac{\partial #1}{\partial #2}}
+\newcommand{\pddt}[2]{\frac{\partial^{2} #1}{\partial #2^{2}}}
+\newcommand{\erfc}{\operatorname{erfc}}
+\newcommand{\norm}[1]{\left\lVert #1 \right\rVert}
+\newcommand{\Lpde}{\mathcal{L}_{\mathrm{PDE}}}
+\newcommand{\Lic}{\mathcal{L}_{\mathrm{IC}}}
+\newcommand{\Lbc}{\mathcal{L}_{\mathrm{BC}}}
+\newcommand{\Ldata}{\mathcal{L}_{\mathrm{data}}}
+\newcommand{\mthree}{\ensuremath{\,\mathrm{m}^3/\mathrm{d}}}
+\newcommand{\src}[1]{\par\vspace{2pt}\noindent{\footnotesize\itshape Source: #1}}
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+\newtheorem{assumption}{Assumption}
+
+\title{\bfseries Physics-Informed Stochastic Optimization of\\
+Pump-and-Treat Groundwater Remediation:\\
+\large Formulation, Verified Simplifications and Certified Policies}
+\author{Sergio Lucero}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\input{sections/00-abstract}
+\input{sections/01-problem}
+\input{sections/02-approaches}
+\input{sections/03-pinn-solver}
+\input{sections/04-results}
+\FloatBarrier
+\input{sections/05-conclusions}
+
+\bibliographystyle{plainnat}
+\bibliography{refs}
+
+\appendix
+\input{sections/appendix}
+
+\end{document}

@@ -11,7 +11,7 @@ import pathlib
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 spec = json.loads((ROOT / "SCRIPTS" / "_certify_spec.json").read_text(encoding="utf-8"))
-COMMIT = "df346bb"
+COMMIT = "8104be7"
 spec_lit = json.dumps(spec, indent=1, sort_keys=True)
 
 HEADER = '''#!/usr/bin/env python3

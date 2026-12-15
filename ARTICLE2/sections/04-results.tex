@@ -803,6 +803,17 @@ $\sigma$ pair and $0.9619$ $[0.9484,0.9720]$ for the triple, at a flat mean
 $J\approx829$k --- repairing the robustness failure, though the two $\sigma$
 pairs stay below the $0.94$ compliance gate.
 
+A second fixed-layout re-optimisation, on the $\text{grad}_-+\sigma_+$ pair
+($m_{\text{train}}=256$, one start, $140$ evaluations), closes that gap. It
+raises the policy to $143.75$~\mthree{} over three wells, certifies at $0.9839$
+$[0.9775,0.9885]$ on its own shift ($n=2048$, seeds $632832$--$634879$, mean
+$J=891\,432$) and at $0.9814$ $[0.9712,0.9881]$ on the other $\sigma$ pair,
+$0.9941$ $[0.9873,0.9973]$ on the triple and $0.9990$ $[0.9945,0.9998]$ on the
+nominal prior ($n=1024$, seeds $634880$--$635903$), so all four clear the
+$0.94$ gate. The price is $+34\%$ water and $+17.7\%$ cost against the
+nominal $107.11$~\mthree{} policy, and once more the triple scores higher
+than either pair.
+
 \subsection{Negative results and what the simulations do not establish}
 \label{sec:results-negative}
 

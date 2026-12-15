@@ -491,3 +491,21 @@ THREE GPU FOLLOW-UPS, AND A REPRODUCIBILITY BUG THEY CAUGHT (2026-12-15)
    Every joint shift now clears the 0.90 O-6 floor (lower bounds >=0.9102);
    the two sigma pairs remain below the 0.94 compliance gate at 0.9277.
    Next free seed: 632832.
+
+
+6. THE SIGMA PAIRS CLOSED: RE-OPTIMISE ON grad_lo + sigma_hi
+   Run: commit 01e86c7, T4 float32, pinned nominal 9 wells, --prior grad=0.0005
+   --prior sigma=0.65, m_train=256, n_starts=1, max_evals=140, batch_chunk=4,
+   seed_train 14000, seed_test 820000 (4188 s, 140 evals).
+   q* = [0,0,0,0,0,43.75,0,50,50], sum 143.75 m3/d, wells 6/8/9, f*=892006;
+   train mean_J 891 447 rel 0.9844 CVaR_G +0.0236; test mean_J 891 419
+   rel 0.9688 CVaR_G +0.1292 tau 1715 d. Spec: SCRIPTS/_joint_opt_spec.json.
+   Certificates (fresh seeds, T4 float32):
+     gradsig_pin_on_gradsig  n=2048 seeds 632832-634879  0.9839 [0.9775,0.9885] J 891 432
+     gradsig_pin_on_k0sig    n=1024 seeds 634880-635903  0.9814 [0.9712,0.9881] J 891 479
+     gradsig_pin_on_triple   n=1024 seeds 634880-635903  0.9941 [0.9873,0.9973] J 891 251
+     gradsig_pin_on_nominal  n=1024 seeds 634880-635903  0.9990 [0.9945,0.9998] J 890 950
+   All four exclude the 0.94 gate (own-shift run 699 s). The 126.56 m3/d policy
+   had straddled/was below on the sigma pairs (0.9277); this fixed policy
+   clears both sigma pairs at +17.7% mean cost and +34.2% water over the
+   nominal 107.11 m3/d policy. Next free 2001 fresh-seed block: 635904.

@@ -266,3 +266,51 @@ It excludes the 0.94 gate and sits within sampling error of the float32
 certificate 0.9844 [0.9780, 0.9889] (different scenario draws; intervals
 overlap). The float32-only caveat is now closed with a full-length GPU float64
 certificate.
+
+
+## Buying the 0.94 gate back on the sigma pairs: re-optimise on grad_lo + sigma_hi
+
+The cross-prior 126.56 m3/d policy fixed the 0.90 robustness floor but left the
+two sigma-containing joint shifts at 0.9277 [0.9102, 0.9420], just below the
+0.94 gate. The remedy was the same recipe one step further: re-optimise on the
+joint shift itself, with the nominal nine-well layout pinned
+(`SCRIPTS/_nominal_wells.json`).
+
+Protocol: `full3D_colab_run.py --preset paperGPU_2001 --backend torch --dtype
+float32 --m-train 256 --n-starts 1 --max-evals 140 --batch-chunk 4 --seed-train
+14000 --seed-test 820000 --prior grad=0.0005 --prior sigma=0.65
+--pin-wells-json SCRIPTS/_nominal_wells.json` at commit `01e86c7` (T4 float32,
+4188 s wall, 140 evals). Two earlier launches were lost to Modern Standby on
+the local laptop: the driver froze and the Colab assignment was pruned while
+the job was still running (see `SCRIPTS/keep_awake.py`); the completion kept
+running under a display-request keep-awake.
+
+Result: `q* = [0, 0, 0, 0, 0, 43.75, 0, 50, 50]` m3/d, total 143.75 m3/d over
+three wells (wells 6, 8, 9 in 1-based indexing), f* = 892 006. In-run archive
+scores: train M=256 mean_J 891 446.9, CVaR_G +0.0236, reliability 0.984375;
+test M=128 mean_J 891 418.7, CVaR_G +0.1292, reliability 0.96875, mean tau
+1715.5 d. Artifacts: `out3d_colab/run_2001_gradlo_sigma/`.
+
+Certification, `SCRIPTS/_joint_opt_spec.json`, T4 float32:
+
+| shift | n | seeds | reliability | Wilson 95 | mean J | mean tau |
+|---|---|---|---|---|---|---|
+| grad_lo + sigma_hi (own shift) | 2048 | 632832-634879 | 0.9839 | [0.9775, 0.9885] | 891 432 | 1735 d |
+| k0_lo + sigma_hi | 1024 | 634880-635903 | 0.9814 | [0.9712, 0.9881] | 891 479 | 1819 d |
+| grad_lo + k0_lo + sigma_hi | 1024 | 634880-635903 | 0.9941 | [0.9873, 0.9973] | 891 251 | 1555 d |
+| nominal | 1024 | 634880-635903 | 0.9990 | [0.9945, 0.9998] | 890 950 | 1645 d |
+
+The three n=1024 jobs shared one seed0 block (paired draws); the own-shift run
+took 699 s. All four clear both the 0.90 floor and the 0.94 gate, so both sigma
+pairs are now compliant under a single fixed policy.
+
+Cost: 143.75 m3/d is +34.2% water against the nominal 107.11 m3/d policy and
+mean J 891 432 is +17.7% higher (757 513 nominal), and +7.5% cost over the
+126.56 m3/d cross-prior policy. The non-monotonicity reappears: the triple
+(0.9941) is more reliable than either sigma pair, so the policy is not merely
+grey-zone compliant but comfortably clear on the hardest of the four. The
+grad_lo + k0_lo joint shift was not re-run for this policy (the earlier policy
+scored 0.9902 there and the triple 0.9941).
+
+Seed ledger after this work: 632832-634879 and 634880-635903 consumed; next
+free 2001 fresh-seed block is 635904.

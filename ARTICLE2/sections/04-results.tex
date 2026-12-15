@@ -8,7 +8,10 @@ records (\path{DOCS/2001_replica.md}, \path{DOCS/2001_robustness.md}),
 the surrogate record (\path{DOCS/surrogate.md}) and the two-dimensional
 results (\path{DOCS/Results.md}). Sample sizes and seed bands are part of
 every statement; an interval that straddles the $0.94$ gate is reported as
-straddling, and a negative result is reported where it occurred. The order
+straddling, and a negative result is reported where it occurred. The
+certification protocol behind every interval quoted below --- the Wilson
+rule, the $0.94$ gate, the fresh-seed two-card design and what a certificate
+does not claim --- is stated in Appendix~\ref{sec:cert-appendix}. The order
 follows the hierarchy of \S\ref{sec:hierarchy}: one dimension, two dimensions,
 three dimensions, the 2001 problem, robustness, and what the simulations do
 not establish.
@@ -84,8 +87,9 @@ single-seed and are labelled preliminary.
 \subsection{Two-dimensional benchmark: certification and what transports}
 \label{sec:results-2d}
 
-The two-dimensional benchmark is the $200\times120$\,m, $160\times96$-cell
-aquifer of \S\ref{sec:geometry} with a point-source plume, one compliance
+The two-dimensional benchmark (certified under the protocol of
+Appendix~\ref{sec:cert-appendix}, with $n=400$ fresh scenarios) is the
+$200\times120$\,m, $160\times96$-cell aquifer of \S\ref{sec:geometry} with a point-source plume, one compliance
 point, the same nine-well layout, $\alpha=0.05$, $M_{\text{train}}=100$,
 $M_{\text{test}}=40$ and $M_{\text{holdout}}=40$. Two independent runs of the
 same pattern search differ only in floating-point precision
@@ -602,7 +606,18 @@ $\Cvar_G=0.0258$ against test ($M=128$) $0.9766$, $\Cvar_G=0.1126$. The
 generalisation gap in CVaR collapsed from $1.34$ to $0.087$\,mg\,L$^{-1}$ and
 the reliability gap from $7.1$ to $1.2$ points. An A100 float64 re-score was
 attempted but the accelerator was unavailable throughout; the certified row is
-the conservative T4 float32 one.
+the T4 float32 one. A float64 twin was later obtained without the A100: a CPU
+float64 re-score of the same policy ($n=512$, seeds $612352$--$612863$) gives
+$0.9883$ $[0.9747,0.9946]$, and a T4 float64 certificate on fresh seeds
+$629760$--$631807$ ($n=2048$, $0.925$\,s/scenario) gives $\mathbf{0.9790}$
+$[0.9718,0.9844]$ with mean $J=757\,513$ --- overlapping the float32 interval,
+mean cost agreeing to $2.5\times10^{-5}$. That cross-check exposed a
+reproducibility bug: \texttt{np.linalg.eigh} leaves eigenvector signs to the
+LAPACK build, so the same scenario seed drew a different $K$ field under numpy
+2.4.6 (the Colab image) and 2.5.3 (local). \texttt{\_eig\_1d} now fixes each
+sign with a deterministic functional; every distributional result in this
+article is unchanged, but pre-fix seeds reproduce per scenario only on the
+Colab numpy build.
 
 \paragraph{The replica: does the recipe reproduce?}
 A single certificate rests on one optimizer run, so the obvious challenge is
@@ -721,9 +736,9 @@ floor. Source: \texttt{SLIDES/figs/shift\_bars.png}, generated from
 \label{fig:shift-bars}
 \end{figure}
 
-The policy is robust (Table~\ref{tab:o6-shifts},
-Figure~\ref{fig:shift-bars}): no shift falls below $0.92$ and cost moves only
-where the source itself moves ($\pm14.4$/$14.5\%$ by design); the prior knobs
+The policy is robust to any \emph{single} knob
+(Table~\ref{tab:o6-shifts}, Figure~\ref{fig:shift-bars}): no one-knob shift
+falls below $0.92$ and cost moves only where the source itself moves ($\pm14.4$/$14.5\%$ by design); the prior knobs
 that do not enter the mass budget leave $J$ unchanged to $0.1\%$. It is not
 invulnerable: the knobs that hurt are the hydraulic ones. Halving the gradient
 or cutting conductivity by $30\%$ slows the flush, costs about $5.5$ points of
@@ -765,6 +780,22 @@ re-optimised, layout free & 112.50 ($+5\%$) & 777\,705 ($+2.6\%$) & $0.9697\ [0.
 \bottomrule
 \end{tabular}
 \end{table}
+
+\paragraph{Joint shifts, and one policy that clears both priors.}
+The ten-knob sweep moved one knob at a time; combining the three harmful
+hydraulic knobs is not additive. With the same fixed policy, the pairs
+containing $\sigma+30\%$ collapse below the $0.90$ robustness floor ---
+$\text{grad}_-+\sigma_+$ $0.8618$ $[0.8462,0.8761]$ and $k0_-+\sigma_+$
+$0.8765$ $[0.8615,0.8900]$ at $n=2048$ (seeds $625664$--$627711$) --- while
+$\text{grad}_-+k0_-$ is better than either alone ($0.9648$) and the triple is
+$0.9111$ $[0.8980,0.9227]$; mean $J$ is flat to $0.1\%$ in every row. The O-6
+verdict is therefore qualified: robust to any one prior perturbation, not to a
+joint hydraulic shift. One policy that clears the compliance gate under
+\emph{both} the nominal and the halved-gradient prior does exist: the
+pinned-layout re-optimisation of Table~\ref{tab:shift-opt} ($126.56$~\mthree{}
+trained on the shifted prior) scores $0.9878$ $[0.9820,0.9917]$ on the nominal
+prior ($n=2048$, seeds $627712$--$629759$) in addition to $0.9771$ on its own,
+at $+18\%$ water and $+9.4\%$ cost relative to the nominal optimum.
 
 \subsection{Negative results and what the simulations do not establish}
 \label{sec:results-negative}

@@ -599,3 +599,14 @@ with `[Errno 2] No such file or directory`.
 - Same instruction, two precisions, same seeds: local CPU float64 and Colab
   T4 float64 agreed to 13 decimals after the sign fix, which is the check to
   run before trusting any cross-machine seed comparison.
+
+
+## Keep the laptop awake while a detached run is in flight (2026-12-15)
+
+A detached Colab job lives in the VM, but `run_detached_colab.py` is what keeps
+the assignment alive by polling it. If the host sleeps, the driver freezes and
+the Colab assignment is pruned server-side (the grad_lo+sigma_hi re-optimisation
+was lost this way: driver silent 14:06-15:28, `session_terminated` reason
+`pruned`, no artifacts). Launch `python SCRIPTS/keep_awake.py <hours>` hidden
+before a long job, and keep tool-call sleeps shorter than the job so nothing
+else blocks the poller.

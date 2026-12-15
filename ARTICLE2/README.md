@@ -35,7 +35,7 @@ The compiled draft is committed as `article.pdf` (40 pages).
 
 ## Status
 
-- Five parts + two appendices, 40 pages, 14 figures, 24 tables, 30 references.
+- Five parts + two appendices, 40 pages, 14 figures, 24 tables, 31 references.
 - Every quantitative statement is tracked in `EVIDENCE.md`; the provenance of
   the certified 3-D results (finite-volume solver) versus the PINN path
   (verified in 1-D, O3/O6 failed in 2-D) is stated in the abstract, §3.1 and §5.

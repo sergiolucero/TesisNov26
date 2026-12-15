@@ -3,6 +3,10 @@
 
 This article quotes reliability both from a run's own test archive and from a
 fresh held-out certificate. Only the second carries the word \emph{certified}.
+Sample-based certification is the inverse of the scenario-approach question, in
+which a solution computed from scenarios is certified to satisfy the
+constraint with a prescribed confidence \citep{calafiore2006scenario}: here the
+policy is fixed and its reliability is estimated directly on new scenarios.
 This appendix states the procedure in full: what quantity is estimated, the
 interval rule, who computes it and from which artifacts, how the independent
 draws are arranged, and what the certificate does not say.
@@ -43,11 +47,12 @@ sampling error. The margin is not small relative to the quantity. At
 $n=128$ the Wilson $95\%$ interval around $0.96$ is roughly $\pm5$ points,
 twice the $2.3$-point distance from $0.96$ to the gate; at $n=2048$ it is
 about $\pm1$ point; at the $n=12$--$48$ test archives of the small grids it
-was $\pm8$ to $\pm17$ points. The interval is the Wilson score interval of
+was $\pm8$ to $\pm17$ points. The interval is the Wilson score interval \citep{wilson1927probable} of
 \eqref{eq:wilson}, evaluated with $z=1.95996$ by the certifier (the same
 constant in every table of this article). It is used instead of the normal
 approximation because it is asymmetric near $0$ and $1$ and remains defined at
-$\hat p=0$ or $1$, which is where the do-nothing and nine-well policies sit.
+$\hat p=0$ or $1$, which is where the do-nothing and nine-well policies sit
+\citep{brown2001interval}.
 
 A certificate is read with three verdicts:
 \begin{itemize}[leftmargin=1.5em,itemsep=2pt]

@@ -14,7 +14,7 @@ primary source of each section and what was rewritten.
 | `sections/05-conclusions.tex` | `TEX/abstract.tex`, `TEX/conclusions.tex`, `DOCS/Conclusions.md` | new synthesis | claims mapped to §4 evidence |
 | `sections/appendix_certification.tex` | `DOCS/certification.txt`; `DOCS/certification_notes.txt`; `DOCS/certification_2001_capacity.txt`; `DOCS/2001_robustness.md`; `SCRIPTS/certify_gpu.py`; `SCRIPTS/certify_ladder_report.py` | new | Appendix A: what is certified, Wilson rule and verdicts, certifier + two-card protocol, two-proportion test, limits |
 | `sections/appendix.tex` | `DOCS/certification*.txt`; `DOCS/USAGE.md`; `TEX/formulation.tex` Table params | new | Appendix B: seed-band table, commands, notation |
-| `refs.bib` | `TEX/*.tex` `\bibitem` blocks + `ARTICLE/refs.bib` | converted to BibTeX | 33 entries; one bibliography |
+| `refs.bib` | `TEX/*.tex` `\bibitem` blocks + `ARTICLE/refs.bib` | converted to BibTeX | 36 entries; one bibliography |
 | `figs/` | `FIGURES/`, `TEX/figs/`, `SLIDES/figs/` | copied | article-owned copies; 20 PNGs |
 
 ## Deliberate differences from `TEX/`

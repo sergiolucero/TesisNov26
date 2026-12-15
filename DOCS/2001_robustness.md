@@ -66,8 +66,8 @@ they were refilled at n = 2048 on fresh seeds.
    (0.9287, interval below 0.94) while remaining robust by the O-6 standard. If
    a reader takes the 0.94 gate as unconditional, the honest statement is that
    the policy is certified for the prior it was optimised on and robust, not
-   certified, under the two hydraulic shifts that matter most. Buying back the
-   difference at 0.93 would cost water; that experiment is not run here.
+   certified, under the two hydraulic shifts that matter most. What it costs to
+   buy the gate back is measured in the next section.
 
 4. **The cost columns also validate the accounting.** Shifting the source
    strength or duration moves mean J by ~10-14% in the obvious direction with
@@ -85,3 +85,76 @@ Artifacts: `out3d_colab/certify_shift/` (n = 512 sweep, seeds 616448-616959) and
 `out3d_colab/certify_shift2/` (n = 2048 refills, seeds 616960-619007), each with
 `results.json`, the per-shard `part_*.json` (which keep the per-scenario G
 vector) and `run_config_certify.json`.
+
+
+## Buying the gate back: re-optimise on the shifted prior
+
+The halved gradient (`grad` 0.001 -> 0.0005) is the hardest shift, and the one
+where the certified policy lands at 0.9287, below 0.94. Two re-optimisations
+were run on that prior, both with m_train = 256, one start from q = 0, 140
+evaluations (~70 min of T4, the safe session length), fresh training seeds
+13000..13255 / 810000..810127:
+
+**(a) Same wells, pinned layout.** The `paperGPU_2001` well layout is placed on
+the design plume, so a shifted prior *moves the nine wells* unless the layout is
+pinned (`--pin-wells-json`, added for this; the design plume at grad = 0.0005
+puts the wells somewhere else). With the nominal `c2001_m256_t4` layout pinned,
+the optimiser returns
+
+    q* = [0, 0, 50, 0, 0, 0, 0, 50, 26.5625] m3/d,  sum 126.56 over wells 3, 8, 9
+    f* = 830 382, in-run test reliability 0.9766, train CVaR_G +0.037
+
+Certified on the shifted prior with fresh seeds 621056-623103 (n = 2048):
+
+    reliability 0.9771 [0.9696, 0.9827]  EXCLUDES 0.94,  mean J 829 007
+
+**(b) Layout free to move.** The same search without pinning put the wells
+where the shifted design plume wants them (a different nine-well layout) and
+returned q* sum 112.5 m3/d over three of *its own* wells, f* = 781 142.
+Certified on the shifted prior with fresh seeds 623104-625151 (n = 2048):
+
+    reliability 0.9697 [0.9614, 0.9763]  EXCLUDES 0.94,  mean J 777 705
+
+**The comparison, all on the halved-gradient prior:**
+
+| design | total m3/d | mean J | reliability (n = 2048) | vs 0.94 |
+|---|---|---|---|---|
+| nominal policy, unchanged | 107.11 | 758 235 | 0.9287 [0.9167, 0.9391] | below |
+| re-optimised, layout pinned | 126.56 (+18%) | 829 007 (+9.4%) | 0.9771 [0.9696, 0.9827] | EXCLUDES |
+| re-optimised, layout free | 112.5 (+5%) | 777 705 (+2.6%) | 0.9697 [0.9614, 0.9763] | EXCLUDES |
+
+So the answer to "what does compliance cost under the shift" is:
+
+- **At fixed wells, about 18% more water and 9.4% more cost** (126.56 vs 107.11
+  m3/d, +50 m3/d at wells 3 and 8 and 57% more at well 9 relative to the nominal
+  split), which buys 0.9287 -> 0.9771.
+- **If the layout is allowed to move with the prior, only 5% more water and 2.6%
+  more cost** (112.5 m3/d, 777 705), which buys 0.9287 -> 0.9697. The cheaper
+  fix is placement, the same lesson as the capacity ladder, one level down.
+
+**A caveat that the failed first attempt earned:** the first certificate of the
+re-optimised policy was run against the *nominal* spec wells, because the spec
+was built from `c2001_m256_t4` and only `q` was replaced. It came back at 0.0752
+(154/2048) and was discarded: the policy had been optimised for its own, moved
+well layout, so evaluating it on the nominal wells put 50 m3/d into the wrong
+screen. The 0.0752 run (seeds 619008-621055) is an invalid comparison and is
+not used anywhere; any shifted-prior experiment must carry the run's own
+`wells`, and `--pin-wells-json` exists so that the fixed-layout comparison is
+itself possible.
+
+## The float64 re-score of the nominal certificate
+
+The 0.9844 certificate is T4 float32 only (A100 quota). A fleet-free CPU float64
+re-score of the same policy ran locally (`certify_gpu.py --card local --dtype
+float64 --scenarios 512 --jobs c2001_m256_t4 --seed0 612352`, ~2.5 h at 17.6
+s/scenario):
+
+    reliability 0.9883 (506/512), Wilson [0.9747, 0.9946], mean J 757 616
+
+against the float32 certificate's mean J 757 597 (difference 2.5e-5) and
+reliability 0.9844 on its own seeds. The two precisions agree to within the
+sampling error, closing the one-card/one-precision caveat as far as a 512-scenario
+CPU run can; the seed block 612352-612863 happens to overlap the first 512
+seeds of the rejected m=128 certificate (a different policy), which still leaves
+both numbers valid but makes the pair only an independent-seed check, not a
+paired one.

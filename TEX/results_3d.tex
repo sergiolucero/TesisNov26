@@ -1744,8 +1744,43 @@ the hydraulic ones --- halving the gradient or cutting conductivity by $30\%$
 slows the flush, costs about $5.5$ points of reliability, and lands between the
 two gates: competent by the O-6 standard ($0.9287$ with lower bound $0.9167$
 above $0.90$) but out of compliance by the $0.94$ standard if that gate is read
-as unconditional. Buying the difference back would cost water, and that
-experiment is not run here.
+as unconditional.
+
+\paragraph{What buying the gate back costs.} The halved gradient is the hardest
+shift, so the natural question is what a policy optimised \emph{for} that prior
+would cost. The answer depends on whether the well layout is allowed to move,
+because the paper well layout is placed on the design plume and a shifted prior
+places it elsewhere. Both searches used $m_{\text{train}}=256$, one start from
+$\mathbf{q}=0$ and $140$ evaluations on the shifted prior, and both winners were
+certified on fresh seeds at $n=2048$:
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{lccc}
+    \hline
+    design on the halved-gradient prior & total m$^3$/d & mean $J$ & reliability \\
+    \hline
+    nominal policy, unchanged      & 107.11 & 758\,235 & 0.9287 $[0.9167, 0.9391]$ \\
+    re-optimised, layout pinned    & 126.56 & 829\,007 & 0.9771 $[0.9696, 0.9827]$ \\
+    re-optimised, layout free      & 112.50 & 777\,705 & 0.9697 $[0.9614, 0.9763]$ \\
+    \hline
+  \end{tabular}
+  \caption{Buying back compliance under a halved head gradient. Seeds
+  621056--623103 and 623104--625151. At fixed wells the fix costs $18\%$ more
+  water and $9.4\%$ more cost; if the layout may move it costs $5\%$ more water
+  and $2.6\%$ more cost.}
+  \label{tab:3d-2001-shift-opt}
+\end{table}
+
+At fixed wells the gate costs $18\%$ more water ($126.56$ against $107.11$
+m$^3$/d) and $9.4\%$ more cost; allowed to move, the layout absorbs most of the
+damage and the footprint costs $5\%$ more water and $2.6\%$ more cost. The
+cheaper fix is placement again, the capacity ladder's lesson one level down. The
+fixed-wells comparison only exists because the layout had to be pinned for it
+(\texttt{--pin-wells-json}): a first attempt scored the re-optimised policy
+against the \emph{nominal} layout and returned $0.0752$, which was discarded ---
+the policy had been optimised for its own, moved wells.
 
 \subsection{The level-3 twin is an infrastructure failure, and is not reported}
 

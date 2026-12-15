@@ -407,3 +407,32 @@ flush and cost about 5.5 points of reliability -- enough to fall below the 0.94
 compliance gate if that gate is read as unconditional, not enough to breach the
 0.90 robustness floor.  Cost moves only where the source budget moves.
 See DOCS/2001_robustness.md.
+
+BUYING THE 0.94 GATE BACK UNDER THE HALVED-GRADIENT SHIFT
+==========================================================
+The shift sweep left the certified policy at 0.9287 [0.9167, 0.9391] on the
+grad = 0.0005 prior: robust (>= 0.90) but below the 0.94 compliance gate.  Two
+re-optimisations on that prior (m_train 256, one start, 140 evals, fresh training
+seeds 13000..13255 / 810000..810127) and their fresh-seed certificates:
+
+    design (all on grad = 0.0005)     total      mean J    reliability (n=2048)
+    nominal policy, unchanged        107.11     758 235   0.9287 [0.9167, 0.9391]
+    re-optimised, layout pinned      126.56     829 007   0.9771 [0.9696, 0.9827]
+    re-optimised, layout free        112.50     777 705   0.9697 [0.9614, 0.9763]
+
+    pinned:  q = [0,0,50,0,0,0,0,50,26.5625]  f* 830 382  seeds 621056-623103
+    layout free: q sum 112.5 over 3 of its own wells, f* 781 142, seeds 623104-625151
+
+At fixed wells buying compliance costs +18% water and +9.4% cost; allowed to
+move, the layout absorbs most of it (+5% water, +2.6% cost).  Placement again.
+
+Two gotchas this earned:
+  * the paperGPU_2001 well layout is placed on the design plume, so a shifted
+    prior MOVES THE NINE WELLS.  The first certificate of the re-optimised
+    policy used the nominal spec wells and came back 0.0752 (154/2048, seeds
+    619008-621055); it is invalid (the policy was optimised for its own, moved
+    wells) and is used nowhere.  --pin-wells-json exists for the fixed-layout
+    comparison.
+  * the float64 cross-check of the nominal 0.9844 certificate ran fleet-free on
+    CPU (n=512, seeds 612352-612863, 17.6 s/scenario, ~2.5 h): 0.9883
+    [0.9747, 0.9946], mean J 757 616 vs 757 597 float32 (2.5e-5 relative).

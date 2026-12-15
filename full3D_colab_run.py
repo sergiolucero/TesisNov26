@@ -285,6 +285,16 @@ def _eig_1d(L: float, ell: float, n: int):
     order = np.argsort(nu)[::-1]
     nu = np.clip(nu[order], 0.0, None)
     phi = V[:, order].T / np.sqrt(dx)
+    # LAPACK leaves the sign of an eigenvector arbitrary and different
+    # BLAS/LAPACK builds (and even numpy versions) pick different signs, which
+    # made the SAME scenario seed sample a DIFFERENT K field on a laptop and on
+    # a Colab VM.  Fix the sign with a deterministic asymmetric functional: a
+    # fixed pseudo-random weight vector (a symmetric functional such as the
+    # first entry or the max-abs entry ties on Neumann cosine modes).
+    w = np.random.default_rng(12345).standard_normal(n)
+    sg = np.sign(phi @ w)
+    sg[sg == 0] = 1.0
+    phi = phi * sg[:, None]
     return nu, phi
 
 

@@ -607,6 +607,7 @@ A detached Colab job lives in the VM, but `run_detached_colab.py` is what keeps
 the assignment alive by polling it. If the host sleeps, the driver freezes and
 the Colab assignment is pruned server-side (the grad_lo+sigma_hi re-optimisation
 was lost this way: driver silent 14:06-15:28, `session_terminated` reason
-`pruned`, no artifacts). Launch `python SCRIPTS/keep_awake.py <hours>` hidden
-before a long job, and keep tool-call sleeps shorter than the job so nothing
-else blocks the poller.
+`pruned`, no artifacts). The laptop uses Modern Standby (S0): ES_SYSTEM_REQUIRED
+alone does not stop it, so the helper also requests ES_DISPLAY_REQUIRED and
+re-asserts every 30 s. Launch `python SCRIPTS/keep_awake.py <hours>` hidden
+before a long job and keep tool-call sleeps shorter than the job.

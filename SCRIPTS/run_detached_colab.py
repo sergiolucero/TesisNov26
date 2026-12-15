@@ -149,7 +149,8 @@ def main() -> int:
                       ("--batch-chunk", "--batch-chunk"),
                       ("--flow-chunk", "--flow-chunk"),
                       ("--seed", "--seed"), ("--seed-train", "--seed-train"),
-                      ("--seed-test", "--seed-test")):
+                      ("--seed-test", "--seed-test"),
+                      ("--pin-wells-json", "--pin-wells-json")):
         ap.add_argument(name, dest=dst.replace("-", "").replace("--", ""),
                         default=None)
     args, unknown = ap.parse_known_args()
@@ -187,6 +188,8 @@ def main() -> int:
             script_args += [flag, str(val)]
     for val in (args.prior or []):
         script_args += ["--prior", str(val)]
+    if args.pinwellsjson:
+        script_args += ["--pin-wells-json", str(args.pinwellsjson)]
     if args.script_args:
         script_args += args.script_args.split()
     script_args += ["--out", outdir]

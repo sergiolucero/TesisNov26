@@ -40,7 +40,7 @@ import time
 from pathlib import Path
 
 REPO = "https://github.com/sergiolucero/TesisNov26"
-COMMIT = "8104be7"
+COMMIT = "24b003c"
 WORK = Path("/content") if Path("/content").is_dir() else Path(".")
 
 SPEC = {

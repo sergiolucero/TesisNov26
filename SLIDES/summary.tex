@@ -1,0 +1,632 @@
+% Summary presentation (20 slides) for the thesis:
+%   Verification-first simulation and chance-constrained optimization
+%   for pump-and-treat remediation.
+%
+% Build:  cd SLIDES && latexmk -pdf summary.tex
+% Figures come from ../TEX/figs and ../FIGURES; the two summary charts from
+% make_slide_figs.py (numbers transcribed from DOCS/, no simulation).
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{array}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\graphicspath{{../TEX/figs/}{../FIGURES/}{figs/}}
+
+\definecolor{navy}{HTML}{1F3864}
+\definecolor{accent}{HTML}{2E6DA4}
+\definecolor{warn}{HTML}{B23B3B}
+\definecolor{muted}{HTML}{5A6068}
+\definecolor{lightbg}{HTML}{F3F5F8}
+
+\usetheme{default}
+\setbeamercolor{normal text}{fg=black!88}
+\setbeamercolor{structure}{fg=navy}
+\setbeamercolor{frametitle}{fg=navy}
+\setbeamercolor{title}{fg=navy}
+\setbeamercolor{alerted text}{fg=warn}
+\setbeamercolor{block title}{fg=white,bg=navy}
+\setbeamercolor{block body}{bg=lightbg,fg=black!88}
+\setbeamercolor{headline}{fg=navy!70}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamerfont{block title}{size=\small,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize item}{\color{accent}\small$\blacksquare$}
+\setbeamertemplate{itemize subitem}{\color{accent}\tiny$\bullet$}
+
+\setbeamertemplate{frametitle}{%
+  \vspace*{2mm}\insertframetitle\par\vspace*{1mm}%
+  {\color{navy!40}\rule{\linewidth}{0.6pt}}%
+}
+\setbeamertemplate{headline}{%
+  \vspace*{1.4mm}%
+  \hbox to \paperwidth{\hspace*{6mm}{\tiny\color{navy!75}\insertsectionhead}\hfill
+    \hspace*{6mm}{\tiny\color{muted} verification-first simulation \& chance-constrained optimization}%
+  }\vspace*{0.8mm}%
+}
+\setbeamertemplate{footline}{%
+  \hbox to \paperwidth{\hspace*{6mm}%
+    {\tiny\color{muted}Sergio Lucero \,\textbullet\, December 2026}%
+    \hfill{\tiny\color{muted}\insertframenumber\,/\,\inserttotalframenumber}\hspace*{6mm}}%
+  \vspace*{1.8mm}%
+}
+\setbeamersize{text margin left=6mm,text margin right=6mm}
+
+\newcommand{\src}[1]{{\par\vspace{1.0mm}\scriptsize\color{muted}#1\par}}
+\newcommand{\key}[1]{{\color{navy}\textbf{#1}}}
+\newcommand{\mthree}{m$^3$/d}
+
+\begin{document}
+
+% ---------------------------------------------------------------- 1 title
+\begin{frame}[plain]
+\begin{center}
+\vspace*{9mm}
+{\color{navy}\LARGE\bfseries Verification-first simulation and\\[1.6mm]
+chance-constrained optimization\\[1.6mm]
+for pump-and-treat remediation\par}
+\vspace{5mm}
+{\color{accent}\large Summary: from the 2001 problem to a certified 3-D policy\par}
+\vspace{7mm}
+{\color{muted} Sergio Lucero \quad\textbullet\quad December 2026\par}
+\vspace{2mm}
+{\small\color{muted} 20 slides \,\textbullet\, three parts: the setup since 2001, the advances, the results\par}
+\end{center}
+\end{frame}
+
+% ---------------------------------------------------------------- 2 roadmap
+\begin{frame}{This talk in one slide}
+\small
+\begin{columns}[T,onlytextwidth]
+\column{0.315\textwidth}
+\begin{block}{1 \; The setup since 2001}
+A plume that already exists; the monitoring point that had to become a lattice;
+the archive, the test set, the design question and the prior --- each changed
+once a measurement failed.
+\end{block}
+\column{0.33\textwidth}
+\begin{block}{2 \; The advances}
+A verification-first solver stack (1-D sandbox $\to$ 2-D stochastic program
+$\to$ 3-D solver), batched GPU evaluation, derivative-free and adjoint
+optimization, Wilson-interval certification.
+\end{block}
+\column{0.315\textwidth}
+\begin{block}{3 \; The results}
+The 2001 problem certifies at $107.11$~\mthree{} (0.9844); a pre-registered
+replica at $0.9873$; ten prior shifts all clear $0.90$; and what failed its
+gate.
+\end{block}
+\end{columns}
+\vspace{3mm}
+\key{One sentence:} a remediation policy becomes a claim only when it is
+certified on scenarios that no run has seen.
+\end{frame}
+
+% ================================================================ PART I
+\section{Part I \; How the setup has evolved since 2001}
+
+% ---------------------------------------------------------------- 3
+\begin{frame}{The 2001 problem: let the plume spread for five years, then try to remove it}
+\begin{columns}[T]
+\column{0.53\textwidth}
+\small
+\begin{itemize}
+\item A codename for the scenario ``remediation starts from an existing
+field'' --- not a published benchmark.
+\item \key{Spin-up}: the source leaks for 5~yr with no pumping (50 steps,
+$\Delta t=36.5$~d); at $t=0$ it is shut off and the wells switch on.
+\item \key{Remediation}: 100 steps, $T=3650$~d, grid $64\times32\times16$;
+nine partially penetrating wells, $q_i\le50$~\mthree, $Q_{\max}=200$~\mthree.
+\item \key{Compliance}: $C\le1$~mg/L in the last fifth of the horizon, in at
+least $94\%$ of conductivity realizations.
+\end{itemize}
+\column{0.45\textwidth}
+\includegraphics[width=\textwidth]{t2001_a100f64_well_layout.png}
+\src{Depth-averaged design plume and the nine wells ($64\times32\times16$,
+five-year history). Source: \texttt{TEX/results\_3d.tex}, sec.~3d-2001;
+\texttt{DOCS/2001\_problem.txt}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 4
+\begin{frame}{Evolution 1 --- the monitoring point was outside the plume}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\begin{itemize}
+\item The original compliance point sat at $x=185$~m, where a point-source
+plume arrives. With a five-year head start the plume is already past it: the
+un-pumped profile peaks at $x\approx87.5$~m ($C\approx472$~mg/L) and is zero for
+$x\ge112$~m --- so $C=0$ at $x=185$~m and $\mathbf{q}=0$ complied.
+\item \key{Fix: a $4\times3$ compliance lattice over the footprint} ---
+$x\in[45,100]$~m, $y\in[10,90]$~m, $z=10$~m; 12 record cells. At
+$\mathbf{q}=0$ the worst realization now violates by $G\approx6$~mg/L (GPU grid)
+and $\approx150$~mg/L (finest grid).
+\end{itemize}
+\column{0.48\textwidth}
+\begin{center}
+\includegraphics[height=5.0cm]{t2001_replica_plume.png}
+\end{center}
+\src{The compliance box (dashed) over the footprint; untreated vs
+$\mathbf{q}^\star$ on the compliance plane. Source: \texttt{DOCS/2001\_problem.txt}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 5
+\begin{frame}{Evolution 2 --- the gate needed 2048 scenarios, the archive four times more}
+\begin{columns}[T]
+\column{0.46\textwidth}
+\small
+\begin{itemize}
+\item At $n=128$ a Wilson interval is $\pm5$ points --- wider than the
+two-point margin the 0.94 gate tests. Re-scored on $n=2048$ fresh held-out
+scenarios (seeds $600000{+}$, disjoint) the bar is $\pm1$ point.
+\item Certifying costs one extra evaluation pass at the end of a run
+($\sim$1\,h on one GPU), not a longer search.
+\item Training archive raised $M_{\text{train}}=64\to128\to256$ (nested: the
+256 seeds contain the original 64) on the 2001 problem; $M=1024$ on the paper
+grid checks the trend.
+\end{itemize}
+\column{0.52\textwidth}
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+policy & reported & measured & Wilson 95\% \\
+ & ($n{=}128$) & ($n{=}2048$) & \\
+\midrule
+four wells (paper)       & 0.969 & 0.9727 & [0.9647, 0.9789] \\
+one well, $M{=}256$      & 0.945 & 0.9731 & [0.9652, 0.9793] \\
+one well, $M{=}64$       & 0.914 & 0.9604 & [0.9511, 0.9681] \\
+\texttt{paperGPU}, two wells & 0.961 & 0.9565 & [0.9468, 0.9646] \\
+\texttt{big}, nine wells & 0.070/0.102 & 0.1963 & [0.1797, 0.2141] \\
+\bottomrule
+\end{tabular}
+\src{Three published claims did not survive the larger sample: the 0.914
+policy measures 0.960; the 0.945 policy 0.973; the 0.070 policy 0.196.
+Source: \texttt{TEX/results\_3d.tex} Table~\texttt{tab:3d-certify};
+\texttt{DOCS/certification.txt}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 6
+\begin{frame}{Evolution 3 --- is the aquifer hard, or was the search under-designed?}
+\begin{columns}[T]
+\column{0.47\textwidth}
+\small
+\begin{itemize}
+\item \key{Capacity ladder}: five \emph{uniform} designs on all nine wells
+($90, 112.5, 135, 180, 200$~\mthree) --- same grid, wells, lattice, cost
+model, fresh seeds. A uniform policy needs no optimizer and is reproducible
+from its spec alone.
+\item \key{Sampling replica}: same $M_{\text{train}}=256$ recipe on completely
+disjoint archives (train seeds 9000--9255, test 700000--700127) via new
+\texttt{--seed-train}/\texttt{--seed-test} flags; outcome table
+pre-registered in \texttt{DOCS/2001\_replica.md} before the number existed.
+\item Both change the \emph{experiment design}, not the problem: grid, wells,
+lattice, cost and gate stay fixed.
+\end{itemize}
+\column{0.50\textwidth}
+\includegraphics[width=\textwidth]{t2001_capacity_ladder.png}
+\src{The capacity ladder: uniform rungs (squares) vs optimizer policies
+(circles), Wilson 95\%. Source: \texttt{DOCS/certification\_2001\_capacity.txt}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 7
+\begin{frame}{Evolution 4 --- the prior became part of the setup}
+\small
+\begin{itemize}
+\item Stage O-6 asks for reliability $\ge0.90$ and cost degradation $\le20\%$
+under a moderate distribution shift; the certified $107.11$~\mthree{} policy
+had never been tested on a prior it was not optimised on.
+\item Ten one-knob jobs: gradient $\pm50\%$, conductivity $\pm30\%$,
+heterogeneity $\pm30\%$, correlation length $-40/+50\%$, source strength
+$\pm30\%$, leak duration $+25\%$. Same lattice, grid, wells and cost; fresh
+seeds 616448--616959 ($n=512$), the three lowest refilled at $n=2048$ (seeds
+616960--619007).
+\item The policy is held fixed --- this is the robustness of the \emph{plan},
+not of the search.
+\end{itemize}
+\vspace{1mm}
+\begin{center}
+\begin{tikzpicture}[every node/.style={font=\scriptsize, rounded corners=2pt,
+  inner sep=3.5pt, draw=navy!55, fill=navy!5, align=center},
+  node distance=5mm and 7mm, >=Stealth]
+\node (a) {nominal prior\\seeds 604k--609k};
+\node[right=of a] (b) {shifted prior\\one knob moved};
+\node[right=of b] (c) {re-certify fixed $\mathbf{q}$\\10 reliabilities};
+\node[below=7mm of b, fill=orange!10, draw=orange!70, text width=12.4cm]
+  (d) {\textbf{open next step:} re-optimise $\mathbf{q}$ on the
+  halved-gradient prior with the nominal well layout pinned
+  (\texttt{SCRIPTS/\_shift\_opt\_spec.json}, \texttt{\_nominal\_wells.json})};
+\draw[->] (a) -- (b);
+\draw[->] (b) -- (c);
+\draw[->, dashed] (b) -- (d);
+\end{tikzpicture}
+\end{center}
+\src{Source: \texttt{DOCS/2001\_robustness.md}; \texttt{SCRIPTS/\_shift\_spec.json}.}
+\end{frame}
+
+% ---------------------------------------------------------------- 8
+\begin{frame}{How the setup has evolved since 2001: what changed, what stayed fixed}
+\scriptsize
+\begin{tabular}{@{}p{1.8cm}p{5.9cm}p{6.1cm}@{}}
+\toprule
+Component & 2001 start $\to$ now & Why it changed \\
+\midrule
+Initial state & source leaks during the horizon $\to$ 5-yr spin-up snapshot &
+  the plume already exists at remediation $t=0$ \\
+Compliance & point $x=185$~m $\to$ $4\times3$ lattice, $x\in[45,100]$,
+  $y\in[10,90]$ & the point was outside the plume (vacuous) \\
+Training archive & $64\to128\to256$ (nested), 1024 on the paper grid &
+  is the failure the sample or the problem? \\
+Test set & $128$ (the run's own) $\to$ 2048 fresh, disjoint seeds &
+  Wilson $\pm5$ pts at 128; $\pm1$ pt at 2048 \\
+Design question & optimizer policy only $\to$ + uniform ladder &
+  separate aquifer capacity from the search \\
+Sampling & one archive $\to$ + pre-registered replica on fresh seeds &
+  is $0.9844$ a property of the recipe? \\
+Prior & nominal only $\to$ 10 one-knob shifts (+ re-optimisation open) &
+  O-6 robustness gate \\
+\midrule
+Fixed & \multicolumn{2}{@{}l@{}}{\emph{throughout:} $64\times32\times16$ grid,
+  nine wells, 12-point lattice, cost model, 0.94 gate, five-year history} \\
+\bottomrule
+\end{tabular}
+\vspace{2mm}
+\src{A summary of the experiment-design changes; none of them changed the
+problem the policy is solving.}
+\end{frame}
+
+% ================================================================ PART II
+\section{Part II \; The advances}
+
+% ---------------------------------------------------------------- 9
+\begin{frame}{Verification first: every layer carries its own reference}
+\footnotesize
+\begin{itemize}
+\item \key{1-D sandbox} against the exact Ogata--Banks solution: PINN median
+full-grid rel-$L_2$ $1.61\times10^{-2}$ over five seeds (range
+$1.17$--$8.14\times10^{-2}$); coordinate-augmented FNO $1.99\times10^{-2}$ at
+250 epochs, $11\times$ better than a mean-field predictor (its best seed alone
+would claim $1.46\times10^{-2}$).
+\item \key{3-D finite-volume solver}: seven gates --- exact seepage velocity,
+transversally invariant head, Thiem shape $8.1\times10^{-3}$, 2-D agreement
+under extrusion $10^{-13}$, advection front speed $1.2\%$, breakthrough
+variance consistent with $\alpha_L v$, mass ledger $10^{-15}$.
+\item NumPy reference and torch backend agree to $10^{-12}$--$10^{-10}$ and
+select the same policy: the speedups are not bought with a different model.
+\end{itemize}
+\vspace{-1mm}
+\begin{center}
+\includegraphics[width=0.74\linewidth]{fig1_1d_verification.png}
+\end{center}
+\src{Ogata--Banks reference, PINN vs analytical, and the scenario family. Source: \texttt{TEX/formulation.tex}.}
+\end{frame}
+
+% ---------------------------------------------------------------- 10
+\begin{frame}{What is optimized: a CVaR penalty in a sample-average approximation}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\begin{itemize}
+\item Decision $\mathbf{q}$: nine well rates, $q_i\le50$~\mthree.
+Conductivity log-normal, truncated at $1529$ Karhunen--Lo\`eve modes
+(95\% variance) on $200\times120$~m, $160\times96$ cells.
+\item $G(\mathbf{q},\xi)$ is the worst compliance violation in the window;
+chance constraint $\Pr[G\le0]\ge1-\alpha$, $\alpha=5\%$.
+\item SAA minimizes $f(\mathbf{q})=\overline{J}+\rho_g\max(\mathrm{CVaR}_\alpha(G),0)^2$,
+$\rho_g=10^6$; $J=$ pump $+$ treat $+$ residual $+$ time.
+\item Gate: reliability $\ge0.94=1-\alpha-1\%$ on held-out scenarios.
+\end{itemize}
+\column{0.48\textwidth}
+\includegraphics[width=\textwidth]{fig2_field_layout.png}
+\src{One conductivity realization with source, nine wells, compliance point and
+observation (left); the KL truncation at $1529$ modes (right). Source:
+\texttt{TEX/optimization.tex}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 11
+\begin{frame}{The solver and the optimizer: batching is the speedup, the search is the wall}
+\footnotesize
+\begin{itemize}
+\item \key{Batching.} One compass sweep $=18$ candidate rate vectors evaluated
+in one batched linear solve: $47\times$ over the NumPy reference at
+$80\times40$ on a T4; compiling the Krylov iteration adds $2.2$--$2.8\times$
+at $160\times96$ on an A100. Two independent searches differing only in
+floating-point precision land $1.2\%$ apart in cost on different well subsets
+($J=428\,592$ vs $433\,945$) in $1.67$ vs $4.14$\,h, both on the constraint.
+\item \key{Beyond compass.} An exact discrete adjoint $+$ SLSQP exists: on the
+quick grid, LP-over-sensitivities $+$ trust-region polish (24 evals) lands
+within $3.4\%$ of a 200-eval compass run (126/128 held-out). At paper scale
+the compliance response is \emph{not} separable in the pumping pattern: four
+wells at $12.5$~\mthree{} pass, eight at $5$ fail. \key{The 3-D wall is the
+search, not the solver.}
+\end{itemize}
+\vspace{-1mm}
+\begin{center}
+\includegraphics[width=0.62\linewidth]{fig7_compute.png}
+\end{center}
+\src{Source: \texttt{TEX/results\_2d.tex}; \texttt{TEX/results\_3d.tex} sec.~3d-optimiser.}
+\end{frame}
+
+% ---------------------------------------------------------------- 12
+\begin{frame}{Certification: a claim only after scenarios no run has seen}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\begin{itemize}
+\item Rebuild the exact problem from \texttt{run\_config.json},
+\texttt{policy.json}, \texttt{metrics.json} --- grid, aquifer, KL basis,
+wells, cost --- and re-score only $\mathbf{q}^\star$ on fresh held-out seed
+bands ($600000{+}$, disjoint from every earlier band).
+\item Two cards on disjoint seed halves also replicate precision: T4 float32
+vs A100 float64 agree within noise ($\le1.6\times10^{-4}$ relative mean cost)
+on every policy.
+\item Accepted 2-D policy: 391/400 compliant, reliability $0.978$
+$[0.958,0.988]$, cost reproduces to $0.02\%$.
+\item Rejected: a policy trained on 16 scenarios reported $1.000$ in-run and
+measures $0.912$ $[0.881,0.936]$ out of sample.
+\end{itemize}
+\column{0.48\textwidth}
+\includegraphics[width=0.93\textwidth]{fig6_certificate.png}
+\src{Reliability and its Wilson 95\% interval vs out-of-sample $M$. Source: \texttt{TEX/results\_2d.tex}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 13
+\begin{frame}{Reliability transports across draws; the CVaR tail does not}
+\footnotesize
+\begin{itemize}
+\item Three disjoint fresh draws of 400 scenarios at the accepted policy:
+reliability $0.978$, $0.975$, $0.978$ --- and cost reproduces to $0.02\%$ on
+each.
+\item The CVaR 5\% tail over the same draws: $+0.616$, $+0.254$, $+0.334$ ---
+a spread smaller than the standard error of any one ($\pm0.21$ to $\pm0.47$): a
+5\% tail of 400 averages 20 highly variable draws. The in-sample $+0.005$ is a
+fourth sample, not a better estimate.
+\item \key{Recommendation}: certify with reliability and its Wilson interval;
+quote a tail with its standard error; never rank policies by tail value at
+affordable sample sizes.
+\end{itemize}
+\vspace{-1mm}
+\begin{center}
+\includegraphics[width=0.55\linewidth]{fig8_tail_spread.png}
+\end{center}
+\src{Source: \texttt{TEX/results\_2d.tex} (the calibration experiment).}
+\end{frame}
+
+% ---------------------------------------------------------------- 14
+\begin{frame}{What did not survive its own gate}
+\begin{columns}[T]
+\column{0.46\textwidth}
+\scriptsize
+\textbf{FNO surrogate (stage O-5)}
+\vspace{0.6mm}
+
+\begin{tabular}{@{}lrr@{}}
+\toprule
+quantity & measured & gate \\
+\midrule
+field relative $L_2$ & 4.10 & $\le0.05$ \\
+mean cost error & 0.198 & $\le0.02$ \\
+cleanup-time error & 0.0012 & $\le0.05$ \\
+compliance-prob.\ error & 0.000 & $\le0.01$ \\
+speedup & $15.7\times$ & $\ge100\times$ \\
+\bottomrule
+\end{tabular}
+\vspace{1mm}
+\begin{itemize}
+\item Trained 110 epochs on CPU (val loss $0.134\to0.0447$, still falling);
+test $6$ scenarios $\times27$ rate vectors $=162$ samples, $0.6\%$ resolution.
+\item The two passes are coarse: both surrogate and FV score $0.9630$ (same
+6/162 violate). The 20\% cost error is the decision-relevant failure; the
+surrogate-optimised policy is ``safe by luck'' (sum $q=200$, 70\% dearer under
+FV).
+\end{itemize}
+\column{0.52\textwidth}
+\scriptsize
+\begin{itemize}
+\item \textbf{Hinge diagnostic.} Both the $M=64$ and $M=128$ failures ended on
+the training CVaR hinge, so a hinged run ``should'' fail. The replica ends on
+the hinge ($+0.113$) and certifies at $0.9873$. It is a symptom of an
+under-sized archive, not a test.
+\item \textbf{Level-3 2001 twin.} Six launches, zero artifacts, $\sim12$--14
+GPU-hours, three failure mechanisms $\Rightarrow$ withdrawn as an
+infrastructure failure, not a result.
+\item \textbf{Wide-box capacity.} $200$~\mthree{} reaches $0.196$
+$[0.180,0.214]$ against the $0.94$ gate --- a factor of five, not sampling
+noise: the aquifer, not the search.
+\end{itemize}
+\end{columns}
+\src{Source: \texttt{DOCS/surrogate.md}; \texttt{DOCS/certification.txt};
+\texttt{DOCS/2001\_capacity.md}.}
+\end{frame}
+
+% ================================================================ PART III
+\section{Part III \; Results}
+
+% ---------------------------------------------------------------- 15
+\begin{frame}{Result: only the concentrated optimizer design certifies}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\begin{itemize}
+\item Uniform ladder, same 2001 problem, only $\mathbf{q}$ changed:
+$90\to0.7197$, $112.5\to0.7979$, $135\to0.8711$, $180\to0.9252$ --- every
+Wilson upper bound below 0.94.
+\item At the design cap $200$~\mthree: $0.9463$ $[0.9398,0.9521]$ ---
+straddles the gate; indistinguishable from it.
+\item The concentrated $107.11$~\mthree{} policy ($M_{\text{train}}=256$)
+certifies at $0.9844$ $[0.9780,0.9889]$: nearly half the water, four points of
+reliability above the gate.
+\item All adjacent rungs separate at $p<10^{-4}$ except $76.17\to85.94$
+($p=0.51$): ``how much water does this plume need'' is a statement about a
+family of designs.
+\end{itemize}
+\column{0.48\textwidth}
+\includegraphics[width=\textwidth]{t2001_capacity_ladder.png}
+\src{Reliability against total extraction, Wilson 95\% intervals. Source:
+\texttt{DOCS/certification\_2001\_capacity.txt}; \texttt{FIGURES/fig\_capacity\_ladder.png}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 16
+\begin{frame}{Result: four times the archive turns a 0.8975 failure into a 0.9844 certificate}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\scriptsize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lcl@{}}
+\toprule
+$M_{\text{train}}$ & $\sum q^\star$ (\mthree) & certified reliability (Wilson 95\%) \\
+\midrule
+64  & 76.17  & 0.8975 [0.8836, 0.9099] REJECTED \\
+128 & 85.94  & 0.8911 [0.8769, 0.9039] REJECTED \\
+256 & 107.11 & 0.9844 [0.9780, 0.9889] CERTIFIED \\
+\bottomrule
+\end{tabular}
+\vspace{1.2mm}
+\small
+\begin{itemize}
+\item Non-monotone: more samples did not buy a cheaper policy --- they bought
+a thirstier one ($+17.5\%$ expected cost vs $M=64$), collapsing the
+train-to-test CVaR gap from $1.34$ to $0.087$~mg/L and lifting test
+reliability $0.8984\to0.9766$.
+\item $M=1024$ on the paper grid returns the same one-well structure ($0.9722$
+$[0.9641,0.9785]$); what grows is in-sample optimism ($455\to459\to464$k).
+\end{itemize}
+\column{0.48\textwidth}
+\begin{center}
+\includegraphics[width=\textwidth]{mtrain_ladder.png}
+\end{center}
+\src{Certified reliability vs training archive size: 76.17 ($M{=}64$), 85.94
+($M{=}128$), 107.11 ($M{=}256$) m$^3$/d. Source: \texttt{DOCS/certification.txt}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 17
+\begin{frame}{Result: the replica certifies at 0.9873 --- the search stops on the constraint}
+\begin{columns}[T]
+\column{0.52\textwidth}
+\small
+\begin{itemize}
+\item Fresh archives (train 9000--9255, test 700000--700127),
+pre-registered; one start from $\mathbf{q}=0$, 140 evals, 70-min T4 budget:
+$\mathbf{q}^\star=[0,0,43.75,0,0,12.5,50,0,31.25]$, $137.5$~\mthree{} over
+four wells, $f^\star=881\,305$.
+\item Certified on fresh seeds 614400--616447: $0.9873$ (2022/2048), Wilson
+$[0.9815,0.9913]$, mean $J=868\,470$. The archive size reproduces; the cost
+does not ($+14\%$ objective vs the 3-start certificate).
+\item Diagnostics: hinge penalty $12.7$k $=1.4\%$ of $f^\star$; the last
+accepted move \emph{removes} $6.25$~\mthree{} and still improves; $Q_{\max}$
+never binds --- the chance constraint does.
+\end{itemize}
+\column{0.46\textwidth}
+\begin{center}
+\includegraphics[height=4.8cm]{t2001_replica_search.png}
+\end{center}
+\src{Search path, design and cost waterfall, from the driver's per-iteration
+log and \texttt{metrics.json}. Source: \texttt{DOCS/2001\_replica.md};
+\texttt{DOCS/run\_diagnostics.md}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 18
+\begin{frame}{Result: what the policy does to the plume}
+\begin{columns}[T]
+\column{0.50\textwidth}
+\small
+\begin{itemize}
+\item Scenario 0 of the held-out draws, 24 frames over 3650~d, one log colour
+scale (the source cell saturates by design).
+\item Peak mean in the compliance box $25.5\to4.5$~mg/L; final domain mean
+mass $3008\times$ lower; final cell peak $40.5\to0.067$~mg/L.
+\item Under $\mathbf{q}^\star$ the box mean drops below the $1$~mg/L gate
+after $986$~d.
+\item Caveat: the untreated box mean also decays ($25.5\to3.35$~mg/L) because
+the gradient carries the five-year source history past $x=100$~m --- the
+policy's job is to get the box mean down \emph{before} advection does.
+\end{itemize}
+\column{0.48\textwidth}
+\begin{center}
+\includegraphics[height=5.1cm]{t2001_replica_plume.png}
+\end{center}
+\src{Untreated vs $\mathbf{q}^\star$ on the compliance plane and a well section; means below. Source: \texttt{DOCS/run\_diagnostics.md}.}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 19
+\begin{frame}{Result: the certified policy survives ten prior shifts --- hydraulic ones cost 5.5 points}
+\begin{columns}[T]
+\column{0.54\textwidth}
+\vspace{2mm}
+\includegraphics[width=\textwidth]{shift_bars.png}
+\src{Reliability of the certified $107.11$~\mthree{} policy under ten one-knob
+prior shifts (fresh seeds; hatched = refilled at $n=2048$). Source:
+\texttt{DOCS/2001\_robustness.md}.}
+\column{0.44\textwidth}
+\scriptsize
+\begin{itemize}
+\item One prior knob moved per job; $\mathbf{q}$ held fixed; same grid,
+wells, lattice, cost model; fresh seeds 616448--616959 ($n=512$).
+\item All ten clear the O-6 robustness floor $0.90$; no cost moves by more
+than $14.5\%$ (the moves are the source knobs, by design).
+\item Hardest shifts: halved gradient $0.9287$ $[0.9167,0.9391]$;
+conductivity $-30\%$ $0.9307$ $[0.9188,0.9409]$; heterogeneity $+30\%$
+$0.9448$ $[0.9341,0.9539]$.
+\item The compliance gate $0.94$ is stricter than the robustness floor
+$0.90$: the policy is \emph{certified} for the prior it was optimised on and
+\emph{robust, not certified}, under the two hydraulic shifts.
+\end{itemize}
+\end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------- 20
+\begin{frame}{What this establishes, and what it does not}
+\footnotesize
+\begin{columns}[T,onlytextwidth]
+\column{0.49\textwidth}
+\textbf{\color{navy}Established}
+\begin{enumerate}\itemsep1pt
+\item \textbf{Surrogate question (1-D):} PINN and FNO verified against
+Ogata--Banks with a seed sweep, not the best seed.
+\item \textbf{Optimization question (2-D):} CVaR penalty in an SAA; batched
+solver; two independent runs $1.2\%$ apart on the constraint. The 3-D solver
+is verified by seven gates and reproducible to machine precision.
+\item \textbf{Certification question:} reliability with its Wilson interval
+transports across draws; the CVaR tail does not. Certify on fresh disjoint
+scenarios ($n=2048$).
+\item \textbf{The 2001 problem is remediable:} $107.11$~\mthree{} certifies at
+$0.9844$; a pre-registered replica at $0.9873$; robust to ten one-knob
+shifts.
+\end{enumerate}
+\column{0.49\textwidth}
+\textbf{\color{navy}Not established / limits}
+\begin{itemize}\itemsep1pt
+\item One 2-D geometry; 3-D is certified only on the 2001 problem
+($64\times32\times16$), and has no analytical shape gate.
+\item Tail statistics are not resolvable at affordable $M$ (a tail to a few
+tenths needs thousands of scenarios).
+\item The FNO surrogate failed O-3/O-6: field $L_2$ $4.10$ vs $\le0.05$.
+\item The adjoint exists; the search does not use it yet --- the wall is the
+search, not the solver.
+\item Open: shifted-prior re-optimisation; the level-3 2001 twin was
+withdrawn (infrastructure failure, not a result).
+\end{itemize}
+\end{columns}
+\vspace{1mm}
+\key{The lesson that generalizes:} verify each layer, certify on scenarios no
+run has seen, and report the interval --- not the point estimate.
+\end{frame}
+
+\end{document}

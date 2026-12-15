@@ -16,6 +16,7 @@ out3d_colab/
 figs/
 # ...but the chapter figures are source, not build output
 !TEX/figs/
+!SLIDES/figs/
 do_results/
 *.npz
 *.pt
@@ -37,6 +38,7 @@ configs/opt/benchmark_new.yaml
 # Keep compiled write-ups readable on GitHub
 !TEX/*.pdf
 !ARTICLE/*.pdf
+!SLIDES/*.pdf
 
 # Local scratch / duplicated packaging
 Untitled.ipynb

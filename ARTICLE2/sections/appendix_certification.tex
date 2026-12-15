@@ -1,0 +1,209 @@
+\section{How a policy is certified}
+\label{sec:cert-appendix}
+
+This article quotes reliability both from a run's own test archive and from a
+fresh held-out certificate. Only the second carries the word \emph{certified}.
+This appendix states the procedure in full: what quantity is estimated, the
+interval rule, who computes it and from which artifacts, how the independent
+draws are arranged, and what the certificate does not say.
+
+\subsection{The quantity being certified}
+
+Fix a pumping vector $\qq^\star$ and the geometry, prior, compliance set and
+cost model of the preset it was optimised on. A certificate is the fraction of
+$n$ fresh scenarios in which that fixed policy satisfies the compliance limit
+at every monitoring location and every recording time of the compliance window,
+\begin{equation}
+\label{eq:cert-reliability}
+\hat p(\qq^\star)
+=\frac{1}{n}\sum_{m=1}^{n}\ind\bigl\{G(\qq^\star,\omega_m)\le 0\bigr\},
+\end{equation}
+with $G$ the worst overshoot of Sec.~\ref{sec:problem}. The head (drawdown)
+constraint enters the search through the penalty $\rho_h$ and is reported as a
+margin; the binary count \eqref{eq:cert-reliability} and the $0.94$ gate refer
+to the compliance constraint. A certificate is an \emph{evaluation pass}, not a
+search: the certifier reads $\qq^\star$ and never changes it. The scenarios
+are new draws whose seeds are disjoint from the training seeds, the run's test
+seeds and every earlier certificate band (Appendix~\ref{sec:appendix} lists
+them). Re-using the run's own test archive would measure the draw the search
+selected its best iterate against; the certificate is scored out of sample.
+
+Because the policy is held fixed, certifying one policy at $n=2048$ costs one
+evaluation pass: about 2 minutes on the $32\times16\times8$ grid, 10 minutes on
+$64\times32\times16$ and 65 minutes on the $131\,072$-cell box, which is
+$1$--$2\%$ of the optimisation run that produced the policy.
+
+\subsection{The gate and the Wilson rule}
+\label{sec:cert-rule}
+
+The compliance gate is $0.94=1-\alpha-1\%$ with $\alpha=0.05$: one percentage
+point stricter than the $95\%$ reliability the chance constraint asks for,
+because a $0.94$ requirement checked on a finite sample needs a margin for
+sampling error. The margin is not small relative to the quantity. At
+$n=128$ the Wilson $95\%$ interval around $0.96$ is roughly $\pm5$ points,
+twice the $2.3$-point distance from $0.96$ to the gate; at $n=2048$ it is
+about $\pm1$ point; at the $n=12$--$48$ test archives of the small grids it
+was $\pm8$ to $\pm17$ points. The interval is the Wilson score interval of
+\eqref{eq:wilson}, evaluated with $z=1.95996$ by the certifier (the same
+constant in every table of this article). It is used instead of the normal
+approximation because it is asymmetric near $0$ and $1$ and remains defined at
+$\hat p=0$ or $1$, which is where the do-nothing and nine-well policies sit.
+
+A certificate is read with three verdicts:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+\item \emph{certified compliant}: the lower Wilson bound clears $0.94$
+  (``EXCLUDES'' in the ledgers). The policy is certified at that sample size.
+\item \emph{rejected with confidence}: the upper bound lies below $0.94$. The
+  failure is not small-sample luck.
+\item \emph{straddling / indistinguishable}: the interval contains $0.94$. A
+  point estimate above the gate does not certify: the verdict is that the
+  evidence cannot resolve the policy from the gate at that $n$.
+\end{itemize}
+Table~\ref{tab:cert-worked} works the three verdicts through one row each,
+with the hit count, interval and verdict from the committed ledgers.
+
+\begin{table}[h]
+\centering
+\caption{Worked readings of the certification rule. The hit count is the
+number of scenarios with $G\le0$ out of $n$; every interval is the Wilson
+$95\%$ interval \eqref{eq:wilson} recomputed from those counts, and matches
+the committed ledger to its printed decimals. Source:
+\texttt{DOCS/certification.txt};
+\texttt{DOCS/certification\_2001\_capacity.txt}.}
+\label{tab:cert-worked}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrll@{}}
+\toprule
+policy & hits/$n$ & $\hat p$ & Wilson $95\%$ & verdict \\
+\midrule
+3-D four-well paper policy & 1992/2048 & $0.9727$ & $[0.9647,0.9789]$ & certified compliant \\
+2001 $107.11$~\mthree{} ($M_{\text{train}}=256$) & 2016/2048 & $0.9844$ & $[0.9780,0.9889]$ & certified compliant \\
+2001 $137.50$~\mthree{} replica & 2022/2048 & $0.9873$ & $[0.9815,0.9913]$ & certified compliant \\
+\texttt{size\_mid} policy & 1885/2048 & $0.9204$ & $[0.9079,0.9314]$ & rejected with confidence \\
+2001 uniform $180$~\mthree{} & 4737/5120 & $0.9252$ & $[0.9177,0.9321]$ & rejected with confidence \\
+2001 uniform $200$~\mthree{} & 4845/5120 & $0.9463$ & $[0.9398,0.9521]$ & straddles $0.94$ \\
+wide box, nine wells at $200$~\mthree{} & 402/2048 & $0.1963$ & $[0.1797,0.2141]$ & rejected with confidence \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The paper preset's own test archive is the clearest non-certificate: $124$ of
+$128$ gives $\hat p=0.969$, whose Wilson interval $[0.922,0.988]$ contains the
+gate. The point estimate clears it, so the run reads as a success at
+$n=128$; the interval says it is not certified. Re-scored on $n=2048$ the same
+policy gives $0.9727$ $[0.9647,0.9789]$ and is certified. Conversely the
+200~\mthree{} uniform rung at $n=5120$ is the case where the point estimate
+($0.9463$, $+0.63$ points above $0.94$) clears while the lower bound
+($0.9398$) misses by $0.02$ points; ``indistinguishable from the gate'' is
+the result there, not a rounding accident.
+
+\subsection{Implementation and the two-card protocol}
+
+The certifier is \path{SCRIPTS/certify_gpu.py}, a single self-contained file
+because \texttt{colab run} ships exactly one Python file and no directory. It
+clones the repository at a pinned commit, imports the forward physics from
+\path{full3D_colab_run.py} (there is no second solver), and rebuilds each
+policy's exact problem --- grid, aquifer parameters, KL basis, wells, cost
+model, compliance set --- from that run's \texttt{run\_config.json},
+\texttt{policy.json} and \texttt{metrics.json}, with the policy specifications
+baked in by \path{SCRIPTS/make_certify_gpu.py}. Evaluating only the stored
+$\qq^\star$ on independent scenarios makes the evaluation embarrassingly
+parallel, so scenarios are sharded across processes (\texttt{--workers}) and
+across cards. The shard files keep the per-scenario compliance value $G$; the
+report is then merged from them by \path{SCRIPTS/certify_all.py} or
+\path{SCRIPTS/certify_ladder_report.py} without re-running the simulator.
+
+The main 3-D certification uses two cards as a cross-precision replication of
+one experiment:
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+\item NVIDIA T4, \texttt{float32}, seeds $600000$--$601023$, $1024$ scenarios
+  per policy;
+\item NVIDIA A100, \texttt{float64}, seeds $601024$--$602047$, $1024$
+  scenarios per policy;
+\item pooled $n=2048$ per policy, one Wilson interval computed on the pooled
+  counts.
+\end{itemize}
+The draws are allocated to be independent of precision and of each other.
+Pooling is over \emph{draws}, not over card names: the A100 is scarce, so a
+second T4 draw on a disjoint seed range is as valid a sample as a float64 card,
+and the ledger labels a draw from its own \texttt{run\_config\_certify.json}
+rather than from its directory name. The two cards are also a diagnostic. On
+all five original policies the relative difference in mean cost between cards
+is at most $1.6\times10^{-4}$; per-card reliabilities agree within sampling
+noise (for example the four-well paper policy $0.9736$ versus $0.9717$, the
+wide-box policy $0.1895$ versus $0.2031$). The 2001 ladder carries a
+cross-draw replication as well, each draw on its own disjoint band, e.g.\
+$76.17$~\mthree{} at $0.9004$ (A100, $603072$) versus $0.8945$ (T4, $602048$,
+$\mathrm{d}J=3.5\times10^{-5}$), $180$~\mthree{} at $0.9219$ versus $0.9307$,
+and $200$~\mthree{} at $0.9453$ versus $0.9482$. A verdict that held only on
+one precision or one seed range would be a precision or draw artefact; the
+replication is run for that reason.
+
+The sample size is chosen from the tolerance to be resolved, not from
+convenience: $n=400$ is used for the 2-D certificates (the seed-900\,000
+independent draw and the common policy-ladder draw), $n=2048$ for the 3-D
+certificates and the three hard O-6 refills, and $n=5120$ for the two
+highest-flow 2001 uniform rungs. The O-6 robustness gate has a different
+threshold: one prior knob moves while $\qq^\star$ is held fixed, and reliability
+must stay at or above $0.90=1-\alpha-5\%$ with cost degradation under $20\%$;
+those runs use $n=512$ on fresh seeds and refill the three lowest at $n=2048$.
+
+\subsection{Comparing two policies}
+
+Overlapping Wilson intervals are not a test, and a point difference is not a
+result. For the 2001 capacity ladder the adjacent rungs are compared with a
+pooled two-proportion $z$-test on the shared certificate counts,
+\begin{equation}
+\label{eq:cert-z}
+z=\frac{\hat p_2-\hat p_1}
+        {\sqrt{\hat p(1-\hat p)\left(\frac{1}{n_1}+\frac{1}{n_2}\right)}},
+\qquad
+\hat p=\frac{k_1+k_2}{n_1+n_2},
+\qquad
+p_{\text{two-sided}}=\operatorname{erfc}\!\left(\frac{|z|}{\sqrt{2}}\right).
+\end{equation}
+Only one adjacent pair fails to separate: $76.17\to85.94$~\mthree{}
+($z=-0.66$, $p=0.509$). Every other adjacent pair is resolved, from
+$p=1.35\times10^{-5}$ for $180\to200$ to $p=9.59\times10^{-126}$ for
+$90\to107.11$; the full list is in the capacity ledger. For the
+$M_{\text{train}}$ ladder on the paper grid, where the same draw is reused
+across policies, the $1.3$-point difference between the $M=64$ and $M=256$
+policies has overlapping intervals and is not treated as a resolved
+difference.
+
+\subsection{What the certificate does not say}
+
+A certificate is a statement about one fixed policy, one problem and one
+sampling rule. Five limits follow and are respected throughout the article:
+\begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
+\item \emph{It does not certify optimality or basin dominance.} It gives
+  $\hat p$ for $\qq^\star$; comparing basins requires the per-scenario cost as
+  well, and Table~\ref{tab:3d-mtrain} does that separately at the same
+  $n=2048$.
+\item \emph{It does not transport to another prior.} The certificate is for
+  the prior the policy was optimised on. Under a moved knob the policy is
+  \emph{robust}, not certified; the two hydraulic shifts of the O-6 sweep sit
+  between the $0.90$ robustness floor and the $0.94$ gate
+  (\S\ref{sec:results-robustness}).
+\item \emph{It does not score the tail.} Reliability resolves at $n=400$--$2048$;
+  the CVaR tail does not. The accepted 2-D policy's tail across three disjoint
+  $400$-scenario draws is $+0.616$, $+0.254$ and $+0.334$\,mg\,L$^{-1}$
+  (standard error $0.21$--$0.47$) against an in-run $+0.005$, so CVaR is quoted
+  only with its standard error and policies are never ranked by tail value.
+\item \emph{It assumes exchangeable scenario draws.} The Wilson interval is a
+  binomial interval under independent scenarios; the certifier enforces
+  independence by fresh disjoint seeds, but cannot certify the prior itself
+  or an unmodelled spatial dependence.
+\item \emph{It must be computed for the policy's own problem.} The first
+  certificate of the shifted-prior re-optimised policy was scored against the
+  nominal well layout instead of the moved layout it was optimised for; it
+  returned $0.0752$ ($154/2048$, seeds $619008$--$621055$) and was discarded
+  as an invalid comparison. A certificate is admitted only when the rebuilt
+  problem matches the policy's own layout, 	exttt{policy.json} included.
+\end{enumerate}
+The sample-size ladders in the ledgers are non-monotone (on the 2-D accepted
+policy, violations at $M=40,\dots,400$ are $0,0,1,1,1,1$; on the paper grid
+the $M_{\text{train}}=64$ and $128$ rungs read $0.9604$ and $0.8911$ in the
+wrong order), so no sample size is quoted without its interval and no single
+small-draw reading is used as a trend.

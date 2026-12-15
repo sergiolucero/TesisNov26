@@ -12,7 +12,7 @@ make check    # build + fail on undefined refs/citations or overfull hbox > 10pt
 make clean
 ```
 
-The compiled draft is committed as `article.pdf` (36 pages).
+The compiled draft is committed as `article.pdf` (40 pages).
 
 ## What is here
 
@@ -28,13 +28,14 @@ The compiled draft is committed as `article.pdf` (36 pages).
 | `sections/03-pinn-solver.tex` | Part 3: PINN-based stochastic solver loop, PINN primitive, SAA-CVaR embedding, measured status |
 | `sections/04-results.tex` | Part 4: 1-D, 2-D, 3-D, 2001 capacity ladder, replica, robustness, negative results |
 | `sections/05-conclusions.tex` | Part 5: established claims, limitations, PINN gate programme, reproducibility |
-| `sections/appendix.tex` | Seed bands, reproduction commands, notation |
+| `sections/appendix_certification.tex` | Appendix A: how a policy is certified (Wilson rule, certifier, two-card protocol, limits) |
+| `sections/appendix.tex` | Appendix B: seed bands, reproduction commands, notation |
 | `refs.bib` | Single bibliography (natbib/plainnat) |
 | `figs/` | Article-owned copies of the figures |
 
 ## Status
 
-- Five parts + appendix, 36 pages, 14 figures, 23 tables, 30 references.
+- Five parts + two appendices, 40 pages, 14 figures, 24 tables, 30 references.
 - Every quantitative statement is tracked in `EVIDENCE.md`; the provenance of
   the certified 3-D results (finite-volume solver) versus the PINN path
   (verified in 1-D, O3/O6 failed in 2-D) is stated in the abstract, §3.1 and §5.

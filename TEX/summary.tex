@@ -262,9 +262,21 @@ the failures spent $76$ and $86$\,\mth\ and the replica spends $137.5$, enough
 that the population constraint clears even when the sample one does not. The
 archive size reproduces; the diagnostic does not, and the chapter says so.
 
-The certificate itself is T4 float32 because the A100 never provisioned, a card
-difference that has never exceeded $2\times10^{-5}$ in per-scenario cost on this
-problem.
+The policy was then tested on priors it was not optimised for. Ten one-knob
+shifts all clear the O-6 robustness floor of $0.90$ (the worst, a halved
+gradient, is $0.9287$), but the two-knob combinations of the hydraulic knobs
+fall to $0.8618$ and $0.8765$, so the policy is robust to any single
+perturbation and not to a joint hydraulic shift. A policy re-optimised for the
+halved gradient with the nominal wells pinned ($126.56$\,\mth) clears the $0.94$
+gate on \emph{both} priors ($0.9771$ shifted, $0.9878$ nominal) for $+9.4\%$
+cost, and clears the $0.90$ robustness floor on all four joint hydraulic
+shifts ($0.9277$--$0.9902$). The certificate itself is T4 float32 because the A100 never provisioned,
+but a float64 twin on a T4 closes the precision caveat: $0.9790$
+$\wif{0.9718, 0.9844}$ with mean cost agreeing to $2.5\times10^{-5}$. That
+cross-check caught a portability bug --- \texttt{np.linalg.eigh} leaves
+eigenvector signs to the LAPACK build, so a seed sampled a different field on
+different numpy versions; the sign rule is now deterministic and pre-fix
+statistics are unchanged.
 
 \section*{What is excluded, and why}
 

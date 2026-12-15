@@ -191,6 +191,26 @@ price of a policy that is compliant under either prior is +18% water and +9.4%
 cost on the nominal prior. Note it does NOT automatically cover the joint
 shifts above; those were not re-tested with it.
 
+## Does the cross-prior policy fix the joint shifts?
+
+The pinned-layout policy re-optimised on the halved-gradient prior (126.56
+m3/d) clears 0.94 on both priors. Scored on the four joint hydraulic shifts
+with fixed q (`SCRIPTS/_joint_cross_spec.json`, n = 1024, seeds 631808-632831,
+T4 float32):
+
+| joint shift | nominal policy (107.11 m3/d) | cross-prior policy (126.56 m3/d) |
+|---|---|---|
+| grad_lo + k0_lo | 0.9648 (n=512) | **0.9902** [0.9821, 0.9947] |
+| grad_lo + sigma_hi | 0.8618 [0.8462, 0.8761] (n=2048) | **0.9277** [0.9102, 0.9420] |
+| k0_lo + sigma_hi | 0.8765 [0.8615, 0.8900] (n=2048) | **0.9277** [0.9102, 0.9420] |
+| all three | 0.9111 [0.8980, 0.9227] (n=2048) | **0.9619** [0.9484, 0.9720] |
+
+Mean J is ~829k in every row, flat to 0.1%. So the fix repairs the O-6
+robustness failure: every joint shift now clears the 0.90 floor (Wilson lower
+bounds >= 0.9102) and three of four clear 0.94; but the two sigma-containing
+pairs stay below the 0.94 compliance gate at 0.9277, so robustness to the
+joint hydraulic shift is bought at +9.4% cost, not a second certificate.
+
 ## The float64 re-score, a GPU test, and the reproducibility bug it caught
 
 The 0.9844 certificate is T4 float32 only (A100 quota-blocked). A fleet-free CPU

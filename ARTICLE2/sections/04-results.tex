@@ -795,7 +795,13 @@ joint hydraulic shift. One policy that clears the compliance gate under
 pinned-layout re-optimisation of Table~\ref{tab:shift-opt} ($126.56$~\mthree{}
 trained on the shifted prior) scores $0.9878$ $[0.9820,0.9917]$ on the nominal
 prior ($n=2048$, seeds $627712$--$629759$) in addition to $0.9771$ on its own,
-at $+18\%$ water and $+9.4\%$ cost relative to the nominal optimum.
+at $+18\%$ water and $+9.4\%$ cost relative to the nominal optimum. The same
+policy was scored on the four joint shifts ($n=1024$, seeds
+$631808$--$632831$): it clears the $0.90$ floor everywhere --- $0.9902$
+$[0.9821,0.9947]$ for $\text{grad}_-+k0_-$, $0.9277$ $[0.9102,0.9420]$ for each
+$\sigma$ pair and $0.9619$ $[0.9484,0.9720]$ for the triple, at a flat mean
+$J\approx829$k --- repairing the robustness failure, though the two $\sigma$
+pairs stay below the $0.94$ compliance gate.
 
 \subsection{Negative results and what the simulations do not establish}
 \label{sec:results-negative}

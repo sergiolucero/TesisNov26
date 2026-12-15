@@ -1782,6 +1782,15 @@ qualified: the policy is robust to any one prior perturbation but not to a
 joint hydraulic shift, and the interaction is not monotone in the number of
 knobs ($\text{grad}\_lo + k0\_lo$ is better than either alone).
 
+The cross-prior policy of Table~\ref{tab:3d-2001-shift-opt} ($126.56$
+m$^3$/d) was scored on the same four joint shifts ($n=1024$, seeds
+$631808$--$632831$): it clears the $0.90$ floor everywhere --- $0.9902$
+$[0.9821,0.9947]$ for $\text{grad}\_lo + k0\_lo$, $0.9277$
+$[0.9102,0.9420]$ for each $\sigma$ pair, $0.9619$ $[0.9484,0.9720]$ for all
+three --- at a flat mean $J\approx829$k. So the same policy that clears the
+$0.94$ gate on both priors also repairs the joint-shift robustness failure,
+though the two $\sigma$ pairs stay below the $0.94$ compliance gate.
+
 \paragraph{What buying the gate back costs.} The halved gradient is the hardest
 shift, so the natural question is what a policy optimised \emph{for} that prior
 would cost. The answer depends on whether the well layout is allowed to move,

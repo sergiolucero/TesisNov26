@@ -105,3 +105,23 @@ class PriorOverrideTest(unittest.TestCase):
                              text=True).stdout
         self.assertIn("--prior", out)
         self.assertIn("KEY=VALUE", out)
+
+
+class PinWellsTest(unittest.TestCase):
+    """The paperGPU_2001 well layout is placed on the design plume, which moves
+    when the prior moves; --pin-wells-json holds it fixed so a shifted-prior
+    re-optimisation is comparable to the certified policy."""
+
+    def test_nominal_wells_file_is_the_certified_layout(self):
+        import json
+        root = ROOT / "SCRIPTS"
+        w = json.loads((root / "_nominal_wells.json").read_text())["wells"]
+        spec = json.loads((root / "_certify_spec.json").read_text())
+        self.assertEqual(w, spec["c2001_m256_t4"]["wells"])
+        self.assertEqual(len(w), 9)
+
+    def test_flag_is_documented(self):
+        out = subprocess.run([sys.executable, str(ROOT / "full3D_colab_run.py"),
+                              "--help"], cwd=str(ROOT), capture_output=True,
+                             text=True).stdout
+        self.assertIn("--pin-wells-json", out)

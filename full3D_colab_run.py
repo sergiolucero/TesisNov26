@@ -2747,8 +2747,12 @@ def run(cfg: dict, outdir: Path, budget_s: float, plots: bool, zip_results: bool
         grid.x0 + (np.nonzero(mask)[1] + 0.5) * grid.dx,
         grid.y0 + (np.nonzero(mask)[0] + 0.5) * grid.dy,
     ])
-    well_specs = place_wells_3d(grid, plume_xy, cfg["n_wells"], z_top, z_bot,
-                                seed=cfg["seed"])
+    well_specs = (np.atleast_2d(np.asarray(cfg["pin_wells"], dtype=float))
+                  if cfg.get("pin_wells") is not None else
+                  place_wells_3d(grid, plume_xy, cfg["n_wells"], z_top, z_bot,
+                                seed=cfg["seed"]))
+    if cfg.get("pin_wells") is not None:
+        log("wells: PINNED layout (prior-derived placement bypassed)")
     log(f"wells: {well_specs.shape[0]} partially penetrating "
         f"(screen z in [{z_bot:.1f}, {z_top:.1f}] m)")
 
@@ -2962,8 +2966,12 @@ def run_torch(cfg: dict, outdir: Path, budget_s: float, plots: bool,
         grid.x0 + (np.nonzero(mask)[1] + 0.5) * grid.dx,
         grid.y0 + (np.nonzero(mask)[0] + 0.5) * grid.dy,
     ])
-    well_specs = place_wells_3d(grid, plume_xy, cfg["n_wells"], z_top, z_bot,
-                                seed=cfg["seed"])
+    well_specs = (np.atleast_2d(np.asarray(cfg["pin_wells"], dtype=float))
+                  if cfg.get("pin_wells") is not None else
+                  place_wells_3d(grid, plume_xy, cfg["n_wells"], z_top, z_bot,
+                                 seed=cfg["seed"]))
+    if cfg.get("pin_wells") is not None:
+        log("wells: PINNED layout (prior-derived placement bypassed)")
     log(f"wells: {well_specs.shape[0]} partially penetrating "
         f"(screen z in [{z_bot:.1f}, {z_top:.1f}] m)")
 
@@ -3545,6 +3553,11 @@ def main() -> None:
     ap.add_argument("--q", default=None,
                     help="comma-separated q* vector for --slices-only, e.g. "
                          "\"0,0,0.586,0,0,0,0,34.57,0\"")
+    ap.add_argument("--pin-wells-json", default=None, metavar="JSON",
+                    help="pin the well layout to a JSON list of [x,y,z_top,z_bot] "
+                         "(or an object with a 'wells' key) instead of placing the "
+                         "wells on the shifted prior's design plume; needed to "
+                         "re-optimise q on a shifted prior at fixed wells")
     ap.add_argument("--prior", action="append", default=None,
                     metavar="KEY=VALUE",
                     help="override one prior/physics knob, e.g. "
@@ -3588,6 +3601,19 @@ def main() -> None:
         overrides["batch_chunk"] = args.batch_chunk
     if args.flow_chunk is not None:
         overrides["flow_chunk"] = args.flow_chunk
+    if args.pin_wells_json:
+        raw = args.pin_wells_json.strip()
+        if not (raw.startswith("[") or raw.startswith("{")):
+            # a path instead of inline JSON: resolve next to this file, which is
+            # the repo clone on the VM
+            fp = Path(raw)
+            if not fp.exists():
+                fp = Path(__file__).resolve().parent / raw
+            raw = fp.read_text(encoding="utf-8")
+        w = json.loads(raw)
+        if isinstance(w, dict):
+            w = w["wells"]
+        overrides["pin_wells"] = [[float(x) for x in row] for row in w]
     if args.prior:
         overrides.update(parse_prior_overrides(args.prior))
     if args.cvar_margin is not None:

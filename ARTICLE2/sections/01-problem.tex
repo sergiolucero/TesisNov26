@@ -392,11 +392,16 @@ needs a margin for sampling error, and at $n=128$ the interval half-width is
 $\pm5$ points, twice the margin being tested.
 
 Certification draws fresh scenario seeds, disjoint from training and test
-seeds and from every earlier certificate. The bands used in this article are:
-training seeds $1000+$ (and $9000+$ for the replica), test seeds $500000+$
-($700000+$ for the replica), and certification bands $600000+$,
-$604096$--$608192$, $609216$--$611263$, $614400$--$616447$,
-$616448$--$619007$ and $621056$--$625151$; they are listed with their jobs in
+seeds and from every earlier certificate. Training seeds are $1000+$ ($9000+$
+for the replica, $12000+$, $13000+$, $14000+$ for the shifted-prior
+re-optimisations), test seeds $500000+$ ($700000+$ for the replica, $800000+$,
+$810000+$, $820000+$ for the shifted-prior re-optimisations), and the 2001
+fresh bands run through $604096$--$636415$ in the blocks
+$604096$--$609215$, $609216$--$611263$, $612352$--$614399$,
+$614400$--$616447$, $616448$--$619007$, $619008$--$621055$ (discarded run),
+$621056$--$625151$, $625152$--$627711$, $627712$--$629759$,
+$629760$--$631807$, $631808$--$632831$, $632832$--$635903$, and
+$635904$--$636415$ (next free $636416$); they are listed with their jobs in
 Appendix~\ref{sec:appendix}. Every quantitative claim is labelled by evidence
 class: \emph{single} (one seed or one run, quoted only with that label),
 \emph{multi-seed} (median and interquartile range over $N\ge5$ seeds), or

@@ -1845,7 +1845,7 @@ triple scores \emph{higher} than either pair.
 \paragraph{The whole one-knob neighbourhood of the $143.75$~m$^3$/d policy.}
 The $143.75$~m$^3$/d policy was also put through the complete ten-knob shift
 sweep, with the joint $\text{grad}\_lo + k0\_lo$ shift added as an eleventh
-job ($n=512$ each on one shared seed block $635904$--$636416$, T4 float32,
+job ($n=512$ each on one shared seed block $635904$--$636415$, T4 float32,
 $1810$~s). Every row clears both gates --- the minimum point estimate is
 $0.9922$ (eight misses in $512$) --- and mean $J$ moves only where the source
 budget moves ($-12.3\%$ for source\_lo, $+12.2\%$ for source\_hi, $\pm0.1\%$
@@ -1872,7 +1872,7 @@ for every hydraulic or geometric knob):
     \hline
   \end{tabular}
   \caption{The full robustness matrix of the $143.75$~m$^3$/d policy, $n=512$
-  on fresh seeds $635904$--$636416$. All eleven jobs clear the $0.94$ gate.}
+  on fresh seeds $635904$--$636415$. All eleven jobs clear the $0.94$ gate.}
   \label{tab:3d-2001-gradsig-robust}
 \end{table}
 

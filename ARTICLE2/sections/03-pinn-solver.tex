@@ -319,7 +319,7 @@ value with correlation 0.895 and MAE 0.35\,mg/L.  The accuracy gates are still
 missed by an order of magnitude on field and by 3.4--4.4-fold on cost.
 
 Decision usefulness improved with the architecture.  The flat surrogate, driven
-by the differentiable program of Eq.~\eqref{eq:hinge}, returned every well open
+by the squared-hinge objective of Eq.~\eqref{eq:hinge}, returned every well open
 and $\sum_i q_i=Q_{\max}=200$~\mthree\ at objective $7.29\times10^{7}$ because
 it believed the constraint was violated everywhere. Re-scored with the
 finite-volume model that policy had mean cost $1.095\times10^{6}$ and

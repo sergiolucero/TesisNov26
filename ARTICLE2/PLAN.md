@@ -145,8 +145,9 @@ definition of a valid answer.
 - **1.6 What counts as an answer.** Reliability, Wilson 95% interval, the
   distinguishability rule (an interval that clears the gate certifies; one that
   straddles does not; Wilson-upper below the gate rejects with confidence); the
-  fresh disjoint seed bands (train 1000+, test 500000+, certification 600000+,
-  2001 ladder 604096–608192, replica 614400–616447, O-6 616448–619007); the
+  fresh disjoint seed bands (train 1000+, 9000+, 12000+, 13000+, 14000+; test
+  500000+, 700000+, 800000+, 810000+, 820000+; certification 600000+; 2001
+  bands 604096–636415, next free 636416); the
   three-tier evidence vocabulary (single / multi-seed / certified).
 - **1.7 Notation table** (one compact table).
 
@@ -406,9 +407,9 @@ Figures planned: fig 1.1 geometry, 1.2 plume/2001, 2.1 hierarchy/opt paths,
   robustness meets the 0.90 floor on ten one-knob shifts.
 - **5.2 Limitations** (mirror of §4.6 and §2.4): one geometry/prior family,
   finite-sample tails, no 3-D PINN result, adjoint unused in the 3-D search,
-  level-3 twin withdrawn, shifted-prior re-optimisation still open (specs are
-  pinned in `SCRIPTS/_shift_opt_spec.json`; cite them only if documented in
-  `DOCS/` before drafting), compliance lattice not optimised, static q(t).
+  level-3 twin withdrawn, shifted-prior re-optimisation and joint-shift
+  robustness completed (`DOCS/2001_robustness.md`), compliance lattice not
+  optimised, static q(t).
 - **5.3 Programme for the PINN path:** the exact gates a 3-D PINN/operator
   must pass (field L2 ≤ 0.05, cost error ≤ 0.02 on exact forward records,
   mass balance, near-constraint test set, speedup ≥ 100× against the
@@ -479,9 +480,16 @@ number:
 | FNO gate | flat 4.10 / 0.198 / 15.7×; cond 0.443-0.502 / 0.068-0.089 / ~25× | 162 samples | `DOCS/surrogate.md` |
 | Compute | 47×, 2.2–2.8×, 6.4×; 9170.8 vs 8193.5 s | measured | `DOCS/GPU.md`, `DOCS/3D_results.md` |
 
-Seed bands (never reuse): train 1000+, test 500000+, cert 600000+ /
-608192–613375, 2001 ladder 604096–608192, replica 614400–616447, O-6
-616448–619007.
+Seed bands (never reuse; current 2001 ledger including the next free block):
+train 1000+, 9000+, 12000+, 13000+, 14000+; test 500000+, 700000+, 800000+,
+810000+, 820000+; generic cert 600000+; 2001 bands 604096–609215 (ladder),
+609216–611263 (m256), 612352–614399 (m128), 614400–616447 (replica),
+616448–616959 (O-6 n=512), 616960–619007 (O-6 refills), 619008–621055
+(discarded), 621056–623103 / 623104–625151 (shifted-prior pinned/free),
+625152–625663 / 625664–627711 (joint n=512/refill), 627712–629759 (cross-prior
+126.56 on nominal), 629760–631807 (T4 float64), 631808–632831 (pinopt joint),
+632832–634879 (gradsig own), 634880–635903 (gradsig other priors),
+635904–636415 (gradsig matrix); next free 636416.
 
 ---
 

@@ -22,18 +22,31 @@ job & band & $n$ & source \\
 2-D training / test & $1000+$ / $500000+$ & 100 / 40 & Results.md \\
 3-D paper-grid training / test & $1000+$ / $500000+$ & 64 / 128 & 3D\_results.md \\
 3-D certification (two cards) & $600000+$ & 1024 per card & certification.txt \\
-2001 ladder (uniform rungs) & $604096$--$608192$ & 2048 / 5120 & 2001\_capacity.txt \\
+2001 ladder (uniform rungs, four draws) & $604096$--$609215$ & 2048 / 5120 & 2001\_capacity.txt \\
 2001 $M_{\text{train}}=256$ & $609216$--$611263$ & 2048 & certification.txt \\
+2001 $M_{\text{train}}=128$ & $612352$--$614399$ & 2048 & certification.txt \\
 2001 replica & $614400$--$616447$ & 2048 & 2001\_replica.md \\
 replica training / test & $9000+$ / $700000+$ & 256 / 128 & 2001\_replica.md \\
-O-6 prior shifts & $616448$--$616959$ & 512 & 2001\_robustness.md \\
+O-6 one-knob prior shifts & $616448$--$616959$ & 512 & 2001\_robustness.md \\
 O-6 refills & $616960$--$619007$ & 2048 & 2001\_robustness.md \\
-shifted-prior re-opt. (pinned) & $621056$--$623103$ & 2048 & 2001\_robustness.md \\
-shifted-prior re-opt. (free) & $623104$--$625151$ & 2048 & 2001\_robustness.md \\
 discarded nominal-well run & $619008$--$621055$ & 2048 & invalid, discarded \\
+shifted-prior re-opt.\ (pinned) & $621056$--$623103$ & 2048 & 2001\_robustness.md \\
+shifted-prior re-opt.\ (free) & $623104$--$625151$ & 2048 & 2001\_robustness.md \\
+joint hydraulic shifts, $n=512$ & $625152$--$625663$ & 512 & 2001\_robustness.md \\
+joint hydraulic shifts, refill & $625664$--$627711$ & 2048 & 2001\_robustness.md \\
+cross-prior 126.56 on nominal & $627712$--$629759$ & 2048 & 2001\_robustness.md \\
+T4 float64 certificate & $629760$--$631807$ & 2048 & certification.txt \\
+pinopt joint shifts & $631808$--$632831$ & 1024 & 2001\_robustness.md \\
+gradsig own shift & $632832$--$634879$ & 2048 & 2001\_robustness.md \\
+gradsig other priors & $634880$--$635903$ & 1024 & 2001\_robustness.md \\
+gradsig robustness matrix (11 jobs) & $635904$--$636415$ & 512 & 2001\_robustness.md \\
 \bottomrule
 \end{tabular}
 \end{table}
+
+All rows above are inclusive seed blocks; the next free 2001 fresh-seed block is
+$636416$. The failed A100 certificate attempts consumed no scenarios and are not
+listed as sampled bands.
 
 \subsection{Artifact map and commands}
 

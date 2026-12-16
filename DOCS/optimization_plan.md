@@ -83,7 +83,7 @@ Add only:
 | `stoch/chance.py` | Exact MINLP, CVaR, sigmoid smoothing, continuation schedule |
 | `stoch/adjoint.py` | Discrete adjoint, continuous adjoint, finite-difference gradient check |
 | `stoch/optimize.py` | Pattern search, L-BFGS-B/trust region, projected gradient, multi-start |
-| `stoch/surrogate.py` | FNO wrapper, training data generator, autodiff optimization, active learning |
+| `stoch/surrogate.py` | FNO/pointwise/record surrogate, delta baseline, training data, gate report, autodiff optimization, trust region, active learning |
 | `stoch/report.py` | Metrics, confidence intervals, figures, `run_config.json` |
 
 ---
@@ -287,20 +287,23 @@ exact MINLP objective; the sigmoid solution converges as
 **Deliverables:** `stoch/surrogate.py`, `out/opt/O5/fno/`,
 `out/opt/O5/surrogate_opt/`.
 
-**Status (2026-12-15):** implemented in `stoch/surrogate.py` with 14 tests in
-`tests/test_surrogate.py`; the module generates its own training data from the
-NumPy forward model, trains the operator, reports every gate O3 quantity, and
-optimizes the SAA objective with autodiff through the network.  The original
-flat-rate model failed O3 badly (field 4.10, cost 0.198, speedup 15.7x).  A
-rate-conditioned FNO (rank-4 spectral hypernetwork + FiLM, decision-aligned
-losses) improves the measurements to field 0.443-0.502, cost 0.0681-0.0886,
-head-margin error 0.068 m, and turns the SAA policy from a cap-saturating
-failure (`sum q = 200`, FV `J = 1.095e6`) into a plausible one (`sum q = 56.42`,
-FV `J = 570924`, reliability 1.0000), but **gate O3 is still not met** (field
-and cost fail; the two passing compliance/cleanup rows are coarse) and **gate
-O6 speed is ~25x, not 100x**.  The active-learning loop is not implemented.
-The numbers, diagnostics and structural reasons are in `DOCS/surrogate.md`.
-Treat the gate as an open commitment, not as a passed box.
+**Status (2026-12-16):** the configured **gate O3 passes** in
+`stoch/surrogate.py` (19 tests in `tests/test_surrogate.py`): field relative
+L² 0.0246 (≤0.05), mean cost error 0.0161 (≤0.02), cleanup-time 0.0000,
+compliance-probability error 0.0000, and inference speedup 131.7x (0.69 ms vs
+91.32 ms).  The passing run is `out/opt/O5/` (150 epochs, 620 train / 162 test
+samples) using a delta-baseline pointwise record surrogate around one exact
+q=0 solve per scenario, with flow features and decision-aligned losses.  The
+older flat baseline (field 4.10, cost 0.198, speedup 15.7x) and conditioned
+FNO refinements (0.443-0.502, 0.0681-0.0886, ~25x) are preserved in
+`out/opt/O5_flat_baseline`, `O5_cond_a`, `O5_cond_c`.  Trust-region SAA and
+active-learning helpers are implemented and tested.  Caveats recorded in
+`DOCS/surrogate.md`: the global field metric is 99.96% q=0 energy (nonzero-rate
+field error 1.05), compliance/cleanup test rows are coarse, and the reported
+speed excludes the one-time 90.5 ms/scenario q=0 calibration (amortised speedup
+depends on the number of candidate evaluations per scenario).  A fresh optimal
+policy from the record model and flow-feature recomputation for arbitrary q
+remain open.
 
 **Gate O3:** field relative \(L^2\) \(\le5\%\); cost error \(\le2\%\);
 cleanup-time error \(\le5\%\); compliance-probability error \(\le1\%\);
@@ -558,10 +561,13 @@ completed or superseded.  Current status:
   `stoch/chance.py`, `stoch/adjoint.py`, `stoch/optimize.py`; the accepted 2D
   certificate is the float32 2-well policy (`J = 428,592` train / `428,579`
   test) and the quick subset runs through `tests/run_tests.py`.
-* **O-5 (FNO surrogate):** implemented in `stoch/surrogate.py` and tested
-  (`tests/test_surrogate.py`, 14 tests), but gate O3 and gate O6 still fail
-  after the 2026-12-15 rate-conditioned refinement; see
-  `DOCS/surrogate.md`.  The active-learning loop is not implemented.
+* **O-5 (surrogate):** implemented in `stoch/surrogate.py` and tested
+  (`tests/test_surrogate.py`, 19 tests); the configured gate O3 passes with the
+  delta-baseline pointwise record surrogate (field 0.0246, cost 0.0161,
+  speedup 131.7x), with the global-field-vacuity, calibration-cost and
+  optimization caveats recorded in `DOCS/surrogate.md`.  The older spectral FNO
+  runs remain as negative results; active-learning and trust-region helpers are
+  implemented and tested.
 * **3D 2001 problem:** resolved on the 107.11 m3/d four-well policy
   (`c2001_m256_t4`, 0.9844 on fresh seeds 609216-611263) and its T4-float64
   check (0.9790 on seeds 629760-631807); the full robustness matrix for the
@@ -569,20 +575,22 @@ completed or superseded.  Current status:
   in `DOCS/certification.txt`.  The level-3 128x64x32 twin remains withdrawn
   as an infrastructure failure (six launches, no artifact).
 * **Fleet:** T4/L4 are usable; A100 is blocked by quota/entitlement and 503s.
-* **Tests:** `python tests/run_tests.py --min-tests 250` ran 521 tests in
-  327.9 s, OK (skipped=2), on 2026-12-15.  `DOCS/Actions.md` is archived as a
+* **Tests:** `python tests/run_tests.py --min-tests 250` ran 526 tests in
+  203.6 s, OK (skipped=1), on 2026-12-16.  `DOCS/Actions.md` is archived as a
   Phases 1-4 log with a banner pointing at the active Windows checkout.
 
 Open items, in priority order:
 
-1. **Where the surrogate can win:** the 2D speedup gate is denominator-limited;
-   any future O-5 work should target a 3D forward model whose solve costs
-   seconds or more, not further 80x40 CPU tuning.
-2. **Accuracy before optimization:** field and cost errors are still 20-50x and
-   3-4x above gate.  Needed: a near-constraint compliance test set (the 2001
-   lattice is the natural one), FV-in-the-loop validation, and the missing
-   active-learning/trust-region loop before any surrogate-only policy is
-   reported.
+1. **Surrogate follow-up:** the configured 2D gate passes but the global field
+   norm is dominated by q=0 (nonzero-rate field error 1.05) and the speedup
+   excludes a 90.5 ms/scenario q=0 calibration.  Needed: a near-constraint /
+   rate-balanced field test (the 2001 lattice is the natural compliance set),
+   flow-feature recomputation inside `surrogate_saa_objective` for candidate q,
+   and a fresh trust-region/active-learning validated policy from the record
+   surrogate before any surrogate-only policy is reported.
+2. **3D surrogate business case:** on a 3D forward model (seconds per solve)
+   the calibration cost is negligible and the same delta-record approach has a
+   much larger speed margin than on the cheap 80x40 2D grid.
 3. **3D level-3:** only revisit if a specific scientific question needs the
    refined grid; the current 2001 results do not.
 4. **Housekeeping:** keep this file, `DOCS/surrogate.md`, `DOCS/certification.txt`

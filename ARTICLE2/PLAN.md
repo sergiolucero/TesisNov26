@@ -56,7 +56,7 @@ Contaminant Hydrology*, *Water Resources Research*, *Computational Geosciences*
 |---|---|
 | §1 | The remediation problem is a well-posed, non-vacuous chance-constrained PDE optimisation problem, and the compliance geometry (the 4×3 lattice) is part of the problem statement, not a detail. |
 | §2 | The finite-volume simplification, the KL truncation, the well regularisation and the SAA/CVaR reformulation are each defensible simplifications with a stated cost, and every one sits behind a verification gate. |
-| §3 | The PINN-based stochastic solver is stated completely (loss, hard BCs, sampling, risk measure, differentiation path) and its measured status is reported: 1-D verified (median 1.61e-2), 2-D operator gate failed (flat field L2 4.10, cost error 0.198, speedup 15.7×; rate-conditioned refinement 0.443-0.502, 0.068-0.089, ~25×, still failed). |
+| §3 | The PINN-based stochastic solver is stated completely (loss, hard BCs, sampling, risk measure, differentiation path) and its measured status is reported: 1-D verified (median 1.61e-2); 2-D spectral FNO failed (flat 4.10 / 0.198 / 15.7×; conditioned 0.443-0.502 / 0.068-0.089 / ~25×), while a delta-baseline pointwise record surrogate passes the configured O3 (0.0246 / 0.0161 / 131.7×) with the q=0-dominated field norm, coarse compliance rows, and excluded calibration-cost caveats stated. |
 | §4 | The certified numbers: cheapest certifiably compliant 2001 design 107.11 m³/d at 0.9844; every rung up to 180 m³/d rejectable; the archive-size curve is non-monotone; the replica certifies 0.9873; the policy survives ten prior shifts at the 0.90 floor. |
 | §5 | What is established, what is not, and the precise programme a PINN 3-D solver must pass before its policies could be certified. |
 
@@ -278,18 +278,18 @@ is, and what has and has not passed its gate.
   8.14e-2, 7.0× spread, five seeds; interior median 1.42e-2, 12.3× spread);
   1-D FNO with coordinate channels 1.99e-2 median at 120 epochs (best 1.46e-2
   at 250 epochs), the original FNO 0.973 (constant-input failure);
-  complexity: 1-D sandbox only. 2-D FNO operator gate O3/O6: flat model
-  field relative L2 4.10 (req ≤ 0.05), mean cost error 0.198 (req ≤ 0.02),
-  speedup 15.7× (req ≥ 100×); rate-conditioned FNO with decision-aligned
-  losses improves this to field 0.443-0.502, cost 0.068-0.089, speedup
-  ~25×, head-margin error 0.068 m, and turns the SAA policy from a
-  cap-saturating safe-by-luck design (sum q=200, FV J 1.095e6) into a
-  plausible one (sum q=56.42, FV J 570924, rel 1.000, 13.4% gap), still
-  failing O3/O6. Cleanup-time error 0.000-0.0012 and compliance-probability
-  error 0.000 measured on 6 scenarios × 27 rate vectors = 162 samples
-  (resolution 1/162 = 0.6 %; p=0.9630 both). 3-D: the certified 3-D policies
-  come from the FV path; no 3-D PINN result exists. Include the status matrix
-  (table: method × dimension × gate result × verdict).
+  complexity: 1-D sandbox only. 2-D surrogate gate: the spectral FNO failed
+  (flat 4.10 / 0.198 / 15.7×; conditioned 0.443-0.502 / 0.068-0.089 / ~25×;
+  conditioned SAA policy sum q=56.42, FV J 570924, rel 1.000, 13.4% gap), but
+  the delta-baseline pointwise record surrogate passes the configured O3:
+  field 0.0246, cost 0.0161, cleanup/compliance 0.000, head 0.021 m,
+  speedup 131.7× (0.69 ms vs 91.32 ms). Caveats: global field norm is
+  99.9635% q=0 energy (q=0-only 0.0141, pumped-only 1.052); compliance p=0.9630
+  on 6/162 violating samples; speed excludes 90.5 ms/scenario q=0 calibration
+  (amortised ~57× at N=100, ~117× at N=1000). Trust-region/active-learning
+  helpers implemented and tested; no fresh record-surrogate policy reported.
+  3-D: certified policies from FV; no 3-D PINN result exists. Include the
+  status matrix (table: method × dimension × gate result × verdict).
 - **3.5 Computational budget.** Batching the compass sweep: 18 candidates
   evaluated in one batched solve, 47× over NumPy at 80×40 float32 on a T4;
   compiled Krylov 2.2–2.8× at 160×96 on an A100; float32 vs float64 runs
@@ -371,10 +371,11 @@ figure captioned with its source artifact; negative results included.
   (±14.4/14.5 %) by design; the 0.94 compliance gate is stricter than the 0.90
   robustness floor, so the policy is robust but not certified under hydraulic
   shifts.
-- **4.6 Negative and withdrawn results (short subsection).** FNO stage O-5
-  failed (flat field L2 4.10, cost error 0.198, speedup 15.7×, 162-sample
-  coarse passes; rate-conditioned refinement 0.443-0.502 / 0.068-0.089 /
-  ~25×, still below gate); level-3 2001 twin withdrawn as infrastructure
+- **4.6 Negative and withdrawn results (short subsection).** Spectral FNO
+  stage O-5 failed (flat 4.10 / 0.198 / 15.7×; conditioned 0.443-0.502 /
+  0.068-0.089 / ~25×); the later delta-record surrogate passes the configured
+  gate but with q=0-dominated field norm, coarse compliance rows and excluded
+  calibration cost; level-3 2001 twin withdrawn as infrastructure
   failure (six launches, zero artifacts); the level-3 zero-start degeneracy;
   small-sample
   optimism (e.g. size_mid 0.833 on 48 draws vs 0.920 on 128, final 0.9204 on
@@ -401,9 +402,11 @@ Figures planned: fig 1.1 geometry, 1.2 plume/2001, 2.1 hierarchy/opt paths,
   non-monotone (0.8975 → 0.8911 → 0.9844), and the m_train = 256 recipe
   replicates (0.9873) at +14 % cost; (iv) certification is a sample-size
   question (n = 2048) and reliability transports while the CVaR tail does not;
-  (v) the PINN path is verified in 1-D (median 1.61e-2) and the 2-D operator
-  gate fails (flat 4.10 / 0.198 / 15.7×; conditioned 0.443-0.502 / 0.068-0.089 / ~25×) — a surrogate is not a
-  forward model until it passes the functional-accuracy gate; (vi) O-6
+  (v) the PINN path is verified in 1-D (median 1.61e-2); the 2-D spectral FNO
+  failed (flat 4.10 / 0.198 / 15.7×; conditioned 0.443-0.502 / 0.068-0.089 /
+  ~25×), while the delta-record surrogate passes the configured O3 (0.0246 /
+  0.0161 / 131.7×) with the q=0-dominated field norm, coarse compliance rows
+  and excluded calibration cost; (vi) O-6
   robustness meets the 0.90 floor on ten one-knob shifts.
 - **5.2 Limitations** (mirror of §4.6 and §2.4): one geometry/prior family,
   finite-sample tails, no 3-D PINN result, adjoint unused in the 3-D search,
@@ -477,7 +480,7 @@ number:
 | Replica | 0.9873 [0.9815,0.9913], J 868,470, q 137.5 | 2048 @ 614400+ | `DOCS/2001_replica.md` |
 | m_train sweep | 0.9604/0.9731/0.9722 | 2048 | `DOCS/certification.txt` |
 | O-6 shifts | table above | 512, refills 2048 | `DOCS/2001_robustness.md` |
-| FNO gate | flat 4.10 / 0.198 / 15.7×; cond 0.443-0.502 / 0.068-0.089 / ~25× | 162 samples | `DOCS/surrogate.md` |
+| Surrogate gate | spectral FNO flat 4.10 / 0.198 / 15.7×; cond 0.443-0.502 / 0.068-0.089 / ~25×; record delta 0.0246 / 0.0161 / 131.7× pass with q0-field, coarse-compliance, calibration caveats | 162 samples | `DOCS/surrogate.md` |
 | Compute | 47×, 2.2–2.8×, 6.4×; 9170.8 vs 8193.5 s | measured | `DOCS/GPU.md`, `DOCS/3D_results.md` |
 
 Seed bands (never reuse; current 2001 ledger including the next free block):

@@ -12,8 +12,10 @@ the computational budget. One provenance sentence belongs here rather than in a
 footnote: the certified three-dimensional policies reported in
 \S\ref{sec:results} were produced by the finite-volume solver of
 \S\ref{sec:discretisation}; the PINN path is verified in one dimension, and its
-operator-learning extension fails the two-dimensional O3/O6 gate. The approach
-is therefore stated as a method with an explicit admissibility test, not as a
+operator-learning extension now passes the configured two-dimensional gate O3
+with a delta-baseline pointwise record surrogate, though with the field-metric
+and calibration caveats stated in \S\ref{sec:pinn-status}. The approach is
+therefore stated as a method with an explicit admissibility test, not as a
 claim that a PINN produced the three-dimensional answer.
 
 \subsection{The stochastic solver loop}
@@ -243,10 +245,10 @@ learns the front; not a scenario solver \\
 FNO, original (constant inputs) & 1-D operator &
 rel $L^2$ $0.973$; output spatial std $\approx2\times10^{-10}$ &
 structurally incapable; fixed \\
-FNO surrogate, stage O-5 & 2-D transport &
-rate-conditioned: field $0.443$--$0.502$ (req $\le0.05$); cost error
-$0.068$--$0.089$ (req $\le0.02$); speedup $\sim25\times$
-(req $\ge100\times$) & \textbf{O3 and O6 failed} \\
+FNO/surrogate, stage O-5 & 2-D transport &
+spectral FNO: field $0.443$--$0.502$; cost $0.068$--$0.089$; speed $\sim25\times$.
+Delta-baseline record surrogate: field $0.0246$; cost $0.0161$; speed $131.7\times$ &
+configured O3 passed (field gate $q{=}0$-dominated; calibration excluded) \\
 PINN & 3-D stochastic solver & not run & no result; certificates from FV \\
 \bottomrule
 \end{tabularx}
@@ -263,86 +265,89 @@ standard deviation $\approx2\times10^{-10}$, profile-only relative $L^2$ equal
 to $1.000$). Appending the normalized coordinates $(\xi,\tau)$ as input channels
 removed the defect, and the corrected operator reaches a five-seed median
 $1.99\times10^{-2}$ at 250 epochs, 11 times better than the mean-field
-baseline $0.221$. Third, and decisive for the stochastic solver, the two-dimensional FNO
-surrogate of stage O-5 failed its gate.  Two rate-conditioned refinements
-improved the architecture substantially but did not pass it:
+baseline $0.221$. Third, and decisive for the stochastic solver, the two-dimensional stage O-5
+gate went from a clear failure for the spectral FNO to a configured pass for a
+different, much smaller surrogate.  The first flat FNO and two rate-conditioned
+FNO refinements failed; the passing run uses **delta learning around the exact
+no-pumping baseline**, flow features (head, pumping velocity, background
+velocity, well-sink field) and a pointwise record architecture instead of
+spectral convolutions.
 
 \begin{table}[t]
 \centering
 \caption{Stage O-5 operator gate on the two-dimensional benchmark. Train: 20
-scenarios $\times$ 31 rate vectors $=620$ forward solves ($110$--$118$\,s of
-FV). Test: 6 different scenarios $\times$ 27 different rate vectors $=162$
-samples. Flat: width 32, 4 layers, no rate conditioning. Conditioned A/C: width
-16, 2 layers, rank-4 spectral hypernetwork + FiLM on the rate vector, modes
-$12\times8$; A trains 120 epochs with $\lambda_{\rm rel}=0.5$ and
-$\lambda_{\rm rec}=0.2$, C trains 100 epochs with $\lambda_{\rm rel}=2$,
-$\lambda_{\rm rec}=0.5$ and $\lambda_{\rm cost}=0.5$. Source:
+scenarios $\times$ 31 rate vectors $=620$ forward solves ($70$\,s of FV). Test:
+6 different scenarios $\times$ 27 different rate vectors $=162$ samples. Flat:
+width 32, 4 layers, no rate conditioning. Conditioned A/C: width 16, 2 layers,
+rank-4 spectral hypernetwork + FiLM on the rate vector, modes $12\times8$.
+Record $\Delta$: width 12, one $1\times1$-conv hidden layer ($\sim1.6$k
+parameters), delta baseline, flow features, 150 epochs. Source:
 \texttt{DOCS/surrogate.md}.}
 \label{tab:o5gate}
 \footnotesize
-\begin{tabular}{@{}lrrrrl@{}}
+\begin{tabular}{@{}lrrrrrl@{}}
 \toprule
-quantity (gate) & requirement & flat & cond.\ A & cond.\ C & pass \\
+quantity (gate) & requirement & flat & cond.\ A & cond.\ C & rec.\ $\Delta$ & pass \\
 \midrule
-field relative $L^2$ (final field) & $\le0.05$ & $4.10$ & $0.443$ & $0.502$ & no \\
-mean cost error & $\le0.02$ & $0.198$ & $0.0886$ & $0.0681$ & no \\
-cleanup-time error & $\le0.05$ & $0.0012$ & $0.000$ & $0.000$ & yes (coarse) \\
-compliance-probability error & $\le0.01$ & $0.000$ & $0.000$ & $0.000$ & yes (coarse) \\
-surrogate speedup & $\ge100\times$ & $15.7\times$ & $24.8\times$ & $26.9\times$ & no \\
-head margin error (not a gate item) & --- & $0.081$\,m & $0.132$\,m & $0.068$\,m & --- \\
+field relative $L^2$ (final field) & $\le0.05$ & $4.10$ & $0.443$ & $0.502$ & $0.0246$ & yes$^\ast$ \\
+mean cost error & $\le0.02$ & $0.198$ & $0.0886$ & $0.0681$ & $0.0161$ & yes \\
+cleanup-time error & $\le0.05$ & $0.0012$ & $0.000$ & $0.000$ & $0.000$ & yes (coarse) \\
+compliance-probability error & $\le0.01$ & $0.000$ & $0.000$ & $0.000$ & $0.000$ & yes (coarse) \\
+surrogate speedup & $\ge100\times$ & $15.7\times$ & $24.8\times$ & $26.9\times$ & $131.7\times$ & yes$^\dagger$ \\
+head margin error (not a gate item) & --- & $0.081$\,m & $0.132$\,m & $0.068$\,m & $0.021$\,m & --- \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-The two passing rows of Table~\ref{tab:o5gate} are weak evidence, not evidence
-of quality. The compliance-probability error is exactly zero because the
-surrogate and the finite-volume solver agree on every sample: both score
-$p=0.9630$, the same six of 162 test samples violate and the same 156 do not.
-That is one draw of the tail of resolution $1/162=0.6\%$, so a surrogate that
-missed one violation would still read $0.6\%$. The cleanup-time error is
-relative to cleanup times of thousands of days and therefore below the
-$182.5$\,d recording interval.
+The passing surrogate replaces the transport solve, not the cost model.  For
+each scenario it computes one exact $\mathbf{q}=0$ solve and feeds the 20
+baseline concentration snapshots and six standardised flow-feature channels to
+a per-pixel MLP; the network predicts the final-field residual and 20-step
+records at well $3\times3$ patches, the compliance cells and the head
+observation cells.  The baseline records are precomputed with the exact well
+kernel, and the unchanged cost function reads the predicted records.  Training
+used 620 samples, 150 epochs, 399\,s on CPU.
 
-Rate conditioning fixes the architecture, not yet the accuracy.  Giving the rate
-vector its own embedding that feeds rank-4 additive spectral bases and a FiLM
-modulation, plus decision-aligned losses on the final field, the extracted
-records and the operating cost, improves the field error about nine-fold
-($4.10\to0.443$--$0.502$) and the cost error 2.2--2.9-fold
-($0.198\to0.0681$--$0.0886$). Conditioned C buys the lower cost error and the
-better head margin at a slight loss of global field norm. The remaining field
-error is concentrated on the plume: cells with true $C\ge10$ carry 70.5\% of the
-squared error and $1\le C<10$ another 27.8\%, while background cells contribute
-almost nothing; per-sample relative errors are skewed by flushed-plume samples.
-Mean predicted cost is within 0.25\% of the true mean, but its per-sample
-scatter is 8.9\%, and the compliance variable $G$ tracks the finite-volume
-value with correlation 0.895 and MAE 0.35\,mg/L.  The accuracy gates are still
-missed by an order of magnitude on field and by 3.4--4.4-fold on cost.
+\emph{The configured pass is not a general field-accuracy claim.}  On the test
+set the six no-pumping samples carry $99.9635\%$ of the squared final-field
+energy: $q=0$-only relative $L^2$ is $0.0141$, while the 156 pumped samples
+have relative field error $1.052$ (105\%).  The global-norm gate passes because
+the exact baseline dominates the norm, not because pumped plumes are predicted
+to $2.5\%$.  The compliance and cleanup rows are also coarse for the same
+reason noted before (both sides score $p=0.9630$, the same 6 of 162 samples
+violate; cleanup-error resolution is $182.5$\,d).  On cost the error is genuine:
+mean per-sample relative cost error $1.61\%$ (median $1.37\%$, max $8.15\%$).
+The speed ratio is $0.69$\,ms/sample against $91.32$\,ms for the NumPy forward
+solve ($131.7\times$), but it excludes the one-time $90.5$\,ms/scenario
+$\mathbf{q}=0$ calibration; amortised over $N$ candidate evaluations per
+scenario the speedup is $N\cdot91.3/(N\cdot0.69+90.5)$ ($\sim57\times$ at
+$N=100$, $\sim117\times$ at $N=1000$), and $\sim22.6\times$ if charged only over
+the 162 test samples.  $^\ast$Global field norm is $q=0$-dominated (pumped-field
+error $1.052$).  $^\dagger$Excludes per-scenario calibration.
 
-Decision usefulness improved with the architecture.  The flat surrogate, driven
-by the squared-hinge objective of Eq.~\eqref{eq:hinge}, returned every well open
-and $\sum_i q_i=Q_{\max}=200$~\mthree\ at objective $7.29\times10^{7}$ because
-it believed the constraint was violated everywhere. Re-scored with the
-finite-volume model that policy had mean cost $1.095\times10^{6}$ and
-reliability $1.0000$: perfectly reliable, and 92\% more expensive than the
-conditioned policy on the same 20-scenario training archive.  The conditioned
-surrogate returns $\sum_i q_i=56.42$~\mthree\ (well~6 at $48.07$, well~3 at
-$4.69$), surrogate objective $4.946\times10^{5}$, which the finite-volume model
-re-scores at mean $J=5.709\times10^{5}$ with reliability $1.0000$ in $2.45$\,s,
-a 13.4\% surrogate-to-FV gap. It is no longer a catastrophic decision error,
-but it still needs FV validation; this remains a failed gate, not a certified
-surrogate policy.
+The earlier spectral-FNO diagnostics remain useful as history and as the
+reason for the redesign.  The flat model returned every well open and
+$\sum_i q_i=Q_{\max}=200$~\mthree\ at objective $7.29\times10^{7}$, which the
+FV re-scored at mean $J=1.095\times10^{6}$ (reliability $1.0000$), 92\% more
+expensive than the conditioned policy on the same archive.  The conditioned
+model returned $\sum_i q_i=56.42$~\mthree\ (well~6 at $48.07$, well~3 at
+$4.69$), surrogate objective $4.946\times10^{5}$, FV $J=5.709\times10^{5}$ with
+reliability $1.0000$ (13.4\% gap).  Neither was an acceptable surrogate: field
+and cost errors were $0.443$--$0.502$ and $0.068$--$0.089$, and speed was
+$\sim25\times$.  The passing record surrogate is a different architecture; its
+gate run trains and gates only, and a fresh surrogate-optimised policy from it
+is not reported.  The trust-region and active-learning loops are implemented
+in the module and unit-tested, but a validated record-surrogate policy remains
+future work.
 
-The speedup gate has a simple arithmetic that is worth stating because it
-identifies what a surrogate has to beat.  The conditioned model calls at
-$4.5$--$8.8$\,ms per sample against $111$--$237$\,ms for the finite-volume
-solve on the $80\times40$ grid ($25$--$27\times$); the original flat best-of-three
-was $13.2$\,ms against $206.6$\,ms ($15.7\times$).  The gate asks for $100\times$:
-even a $4.5$\,ms call requires a forward model of at least $0.45$\,s per
-scenario, while the 2D solve is $\sim0.15$\,s.  The two-dimensional solve cannot
-ever show this ratio; the three-dimensional boxes, at $93$--$129$\,s per
-64-scenario archive even batched on a GPU, are where the ratio can be earned.
-The surrogate's business case is set by the cost of the forward model it
-replaces, while its acceptance is set by the accuracy gates it must pass.
+\emph{The speedup gate is still a statement about the forward model.}  The
+passing pointwise surrogate is fast because it predicts records at ten points
+and one final field, not 21 full-grid snapshots; even so, its $131.7\times$
+inference ratio is fragile and flips to $\sim22.6\times$ if one charges the
+per-scenario calibration over only the test set.  The spectral model never got
+above $27\times$, and the three-dimensional boxes ($93$--$129$\,s per
+64-scenario archive) remain the place where a surrogate's speed advantage is
+structural rather than arithmetic.
 
 \subsection{Computational budget}
 \label{sec:pinn-compute}

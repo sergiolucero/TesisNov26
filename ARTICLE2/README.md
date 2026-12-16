@@ -12,7 +12,7 @@ make check    # build + fail on undefined refs/citations or overfull hbox > 10pt
 make clean
 ```
 
-The compiled draft is committed as `article.pdf` (42 pages).
+The compiled draft is committed as `article.pdf` (43 pages).
 
 ## What is here
 
@@ -38,4 +38,4 @@ The compiled draft is committed as `article.pdf` (42 pages).
 - Five parts + two appendices, 40 pages, 14 figures, 24 tables, 31 references.
 - Every quantitative statement is tracked in `EVIDENCE.md`; the provenance of
   the certified 3-D results (finite-volume solver) versus the PINN path
-  (verified in 1-D, O3/O6 failed in 2-D) is stated in the abstract, §3.1 and §5.
+  (verified in 1-D; 2-D spectral FNO failed, while a delta-baseline record surrogate passes the configured O3 with q=0-field, coarse-compliance and calibration caveats) is stated in the abstract, §3.1 and §5.

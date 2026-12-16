@@ -29,12 +29,15 @@ from stoch.config import load_config
 from stoch.objective import cvar
 from stoch.surrogate import (
     HAS_TORCH,
+    active_learning_round,
+    append_surrogate_data,
     build_dataset,
     cost_config,
     decision_records,
     gate_report,
     make_rate_design,
     project_total,
+    select_worst_scenarios,
 )
 
 if HAS_TORCH:  # pragma: no branch
@@ -42,9 +45,12 @@ if HAS_TORCH:  # pragma: no branch
 
     from stoch.surrogate import (
         FNO2d,
+        PointwiseSurrogate,
         _cvar_torch,
+        _predict,
         surrogate_optimize,
         surrogate_saa_objective,
+        surrogate_trust_region_optimize,
     )
 
 
@@ -191,6 +197,46 @@ class OperatorTest(unittest.TestCase):
             got = float(_cvar_torch(torch.tensor(x), alpha))
             self.assertAlmostEqual(got, cvar(x, alpha), places=5)
 
+    def test_pointwise_delta_operator_uses_rate_and_base(self):
+        """The fast pointwise operator is a zero-residual delta at init."""
+        net = PointwiseSurrogate(cin=3, cout=2, width=4, layers=1, cond_dim=2)
+        x = torch.zeros(2, 3, 6, 10)
+        base = torch.randn(2, 2, 6, 10)
+        qa = torch.zeros(2, 2)
+        qb = torch.ones(2, 2)
+        oa = net(x, qa, base=base)
+        ob = net(x, qb, base=base)
+        self.assertEqual(tuple(oa.shape), (2, 2, 6, 10))
+        # zero-init output projection: at initialisation the prediction is base
+        self.assertTrue(torch.allclose(oa, base))
+        # after the first trained step the projection is non-zero and the rate
+        # conditioning carries a gradient
+        with torch.no_grad():
+            net.p2.weight.normal_(0.0, 0.05)
+            net.p2.bias.normal_(0.0, 0.05)
+        oa = net(x, qa, base=base)
+        ob = net(x, qb, base=base)
+        self.assertGreater(float((oa - ob).detach().abs().max()), 0.0)
+        q = torch.full((2, 2), 0.5, requires_grad=True)
+        net(x, q, base=base).sum().backward()
+        self.assertIsNotNone(q.grad)
+        self.assertGreater(float(q.grad.abs().sum()), 0.0)
+        self.assertTrue(torch.isfinite(q.grad).all())
+
+    def test_delta_baseline_dataset_and_fast_predict(self):
+        cfg, grid, aq, wells, scen, fwd = _quick_inputs(2)
+        rates = make_rate_design(wells.shape[0], 50.0, 200.0, n_random=1)
+        d = build_dataset(cfg, grid, aq, wells, scen, rates, stride=5,
+                          flow_features=True, delta_baseline=True)
+        self.assertIsNotNone(d.base_y)
+        self.assertEqual(d.base_y.shape[0], 2)
+        self.assertEqual(d.base_y.shape[1:], d.y.shape[1:])
+        net = PointwiseSurrogate(d.x.shape[1], d.y.shape[1], width=4,
+                                 layers=1, cond_dim=wells.shape[0])
+        pred = _predict(net, d, np.arange(d.n_samples), batch=4)
+        np.testing.assert_allclose(
+            pred, d.base_y[d.scen], rtol=0, atol=1e-6)
+
     def test_gradient_reaches_q(self):
         """A surrogate optimizer needs d(objective)/dq, not just a forward pass."""
         cfg, grid, aq, wells, scen, fwd = _quick_inputs(2)
@@ -220,6 +266,61 @@ class OperatorTest(unittest.TestCase):
         self.assertTrue(np.all(q <= 50.0 + 1e-9))
         self.assertLessEqual(float(q.sum()), 200.0 + 1e-6)
         self.assertTrue(np.isfinite(out["objective"]))
+
+
+class ActiveLearningTest(unittest.TestCase):
+    def test_select_worst_and_append(self):
+        class Ev:
+            J = np.array([1.0, 5.0, 3.0])
+            G = np.array([-1.0, 0.2, 0.5])
+            H = np.array([1.0, -0.5, 0.2])
+        self.assertEqual(list(select_worst_scenarios(Ev(), 2)), [2, 1])
+        self.assertEqual(list(select_worst_scenarios(Ev(), 1, by="cost")), [1])
+        cfg, grid, aq, wells, scen, fwd = _quick_inputs(1)
+        rates = make_rate_design(wells.shape[0], 50.0, 200.0, n_random=1)[:2]
+        a = build_dataset(cfg, grid, aq, wells, scen, rates, stride=5)
+        b = build_dataset(cfg, grid, aq, wells, scen, rates[:1], stride=5)
+        c = append_surrogate_data(a, b)
+        self.assertEqual(c.n_samples, a.n_samples + b.n_samples)
+        self.assertEqual(len(np.unique(c.scen)), 2)
+        self.assertEqual(c.y.shape[1], a.y.shape[1])
+
+    def test_active_learning_round_adds_worst_scenarios(self):
+        cfg, grid, aq, wells, scen, fwd = _quick_inputs(2)
+        cost = cost_config(cfg)
+        rates = make_rate_design(wells.shape[0], 50.0, 200.0, n_random=1)[:2]
+        d = build_dataset(cfg, grid, aq, wells, scen, rates, stride=5)
+        _, d_aug, ev, widx, hist = active_learning_round(
+            cfg, grid, aq, wells, scen, rates[:1], None, d,
+            np.zeros(wells.shape[0]), cost, fwd=fwd, n_worst=1,
+            retrain_kwargs=None)
+        self.assertEqual(d_aug.n_samples, d.n_samples + len(rates[:1]))
+        self.assertEqual(len(widx), 1)
+        self.assertIsNone(hist)
+
+
+@unittest.skipUnless(HAS_TORCH, "torch is optional for this module")
+class TrustRegionTest(unittest.TestCase):
+    def test_trust_region_returns_feasible_policy_and_history(self):
+        from stoch.saa import Archive
+
+        cfg, grid, aq, wells, scen, fwd = _quick_inputs(1)
+        cost = cost_config(cfg)
+        rates = make_rate_design(wells.shape[0], 50.0, 200.0, n_random=1)[:3]
+        d = build_dataset(cfg, grid, aq, wells, scen, rates, stride=5,
+                          flow_features=True, delta_baseline=True)
+        net = PointwiseSurrogate(d.x.shape[1], d.y.shape[1], width=4,
+                                 layers=1, cond_dim=wells.shape[0])
+        arch = Archive(grid, aq, wells, scen, fwd)
+        out = surrogate_trust_region_optimize(
+            net, d, cost, 50.0, 200.0, arch, iters=1, inner_iters=2,
+            grid=grid)
+        q = out["q"]
+        self.assertEqual(q.shape, (wells.shape[0],))
+        self.assertTrue(np.all(q >= 0.0))
+        self.assertTrue(np.all(q <= 50.0 + 1e-9))
+        self.assertLessEqual(float(q.sum()), 200.0 + 1e-6)
+        self.assertEqual(len(out["history"]), 1)
 
 
 class GateReportTest(unittest.TestCase):

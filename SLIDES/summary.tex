@@ -405,35 +405,35 @@ affordable sample sizes.
 \end{frame}
 
 % ---------------------------------------------------------------- 14
-\begin{frame}{What did not survive its own gate}
+\begin{frame}{What passed, what failed, and what the gate hides}
 \begin{columns}[T]
 \column{0.46\textwidth}
 \scriptsize
-\textbf{FNO surrogate (stage O-5)}
+\textbf{Surrogate (stage O-5)}
 \vspace{0.6mm}
 
 \begin{tabular}{@{}lrr@{}}
 \toprule
-quantity & measured & gate \\
+quantity & rec.\ $\Delta$ & gate \\
 \midrule
-field relative $L_2$ & 0.44--0.50 & $\le0.05$ \\
-mean cost error & 0.068--0.089 & $\le0.02$ \\
+field relative $L_2$ & 0.0246 & $\le0.05$ \\
+mean cost error & 0.0161 & $\le0.02$ \\
 cleanup-time error & 0.000 & $\le0.05$ \\
 compliance-prob.\ error & 0.000 & $\le0.01$ \\
-speedup & $\sim25\times$ & $\ge100\times$ \\
+speedup & $131.7\times$ & $\ge100\times$ \\
 \bottomrule
 \end{tabular}
 \vspace{1mm}
 \begin{itemize}
-\item Rate-conditioned FNO (rank-4 hypernetwork + FiLM) with decision losses;
-test $6$ scenarios $\times27$ rate vectors $=162$ samples, $0.6\%$ resolution.
-Flat baseline measured $4.10$ / $0.198$ / $15.7\times$; conditioning improves
-field $\sim9\times$ and cost $2.2$--$2.9\times$ but still fails O3/O6.
-\item The two passes are coarse: both surrogate and FV score $0.9630$ (same
-6/162 violate). The flat surrogate-optimised policy was ``safe by luck''
-(sum $q=200$, 92\% dearer under FV); the conditioned one is plausible
-(sum $q=56.42$, FV $J=5.71\times10^5$, rel.\ 1.000, 13.4\% gap) but still
-needs FV validation.
+\item The spectral FNO failed (flat $4.10$ / $0.198$ / $15.7\times$; best
+conditioned $0.443$--$0.502$ / $0.068$--$0.089$ / $\sim25\times$).
+The pass is a delta-baseline pointwise record surrogate around one exact
+$\mathbf{q}=0$ solve per scenario, $162$ held-out samples.
+\item Caveats: the global field norm is $99.9635\%$ $\mathbf{q}=0$ energy
+(pumped-sample field error $1.052$); compliance/cleanup are coarse
+($p=0.9630$, same 6/162 violate); speedup excludes a $90.5$\,ms/scenario
+calibration (amortised $\sim57\times$ at $N=100$ evaluations, $\sim117\times$
+at $N=1000$).
 \end{itemize}
 \column{0.52\textwidth}
 \scriptsize

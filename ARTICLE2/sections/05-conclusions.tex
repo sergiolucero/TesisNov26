@@ -53,22 +53,21 @@ any single value. Certify with reliability and its Wilson interval; quote the
 tail with its standard error and never rank policies by it at affordable sample
 sizes.
 
-\item \textbf{The PINN path is verified in one dimension and fails its gate in
-two.} The hard-BC 1-D PINN reaches median relative $L^2$ error
-$1.61\times10^{-2}$ over five seeds ($1.42\times10^{-2}$ interior), with a
-structural residual floor $1/\varepsilon$ from the inlet ramp and
-seed-to-seed spread of $7$--$12\times$; the coordinate-augmented 1-D FNO
-reaches a $1.99\times10^{-2}$ median at 250 epochs. The 2-D FNO surrogate of
-stage O-5 fails O3 and O6. The flat model measured field relative $L^2$ $4.10$
-(requirement $0.05$), mean cost error $0.198$ (requirement $0.02$) and speedup
-$15.7\times$ (requirement $100\times$); a rate-conditioned FNO with
-decision-aligned losses improves these to $0.443$--$0.502$, $0.068$--$0.089$
-and $\sim25\times$, respectively, and produces a plausible instead of a
-cap-saturating surrogate-optimised policy, but still misses every accuracy and
-speed gate, with its two passing metrics resolved only to $1/162=0.6\%$ and
-below the $182.5$\,d recording interval. A surrogate is not a forward model
-until it passes the functional-accuracy gate, and the certified
-three-dimensional results of this article come from the finite-volume solver.
+\item \textbf{The PINN path is verified in one dimension; in two dimensions
+the configured gate now passes with a narrow, delta-baseline surrogate.} The
+hard-BC 1-D PINN reaches median relative $L^2$ error $1.61\times10^{-2}$ over
+five seeds ($1.42\times10^{-2}$ interior); the coordinate-augmented 1-D FNO
+reaches a $1.99\times10^{-2}$ median at 250 epochs. The 2-D spectral FNOs of
+stage O-5 failed (flat field $4.10$, cost $0.198$, speed $15.7\times$;
+conditioned $0.443$--$0.502$, $0.068$--$0.089$, $\sim25\times$). A
+delta-baseline pointwise record surrogate now passes the configured O3 rows:
+field $0.0246$, cost $0.0161$, cleanup/compliance $0.000$, speedup
+$131.7\times$. The caveats matter: the global field norm is $99.9635\%$ $q=0$
+energy (pumped-sample field error $1.052$), compliance/cleanup are coarse
+one-sample instruments, and the speedup excludes a $90.5$\,ms/scenario $q=0$
+calibration (amortised $\sim57\times$ at 100 evaluations/scenario, $\sim117\times$
+at 1000). The certified three-dimensional results of this article still come
+from the finite-volume solver.
 
 \item \textbf{The certified policy meets the robustness floor under ten
 one-knob prior shifts.} No shift falls below $0.92$; the hydraulic knobs
@@ -134,14 +133,16 @@ of \eqref{eq:wilson}; a surrogate policy earns a certificate exactly as a
 finite-volume policy does.
 \end{enumerate}
 The order matters: accuracy gates come before speed, and speed is measured on
-the forward model that is actually being replaced. The 2-D stage O-5 failure is
-a useful template for what not to accept: the flat surrogate had a four-fold
-field error and a $20\%$ cost error, yet still agreed on a coarse compliance
+the forward model that is actually being replaced. The 2-D stage O-5 episode
+is a useful template for reading a gate carefully: the flat FNO had a four-fold
+field error and a $20\%$ cost error yet still agreed on a coarse compliance
 probability and drove the optimizer to a safe-by-luck policy; rate conditioning
-and decision-aligned losses improve the field error nine-fold and the cost error
-2.2--2.9-fold and remove the cap-saturating behaviour, but the remaining
-$7$--$9\%$ cost scatter and $\sim25\times$ speedup still show why a surrogate
-cannot substitute for the finite-volume certificate.
+removed that behaviour without passing the gate; and the later delta-baseline
+record surrogate passes the configured O3 with a $q=0$-dominated field norm,
+coarse compliance rows and a calibration cost outside the timed inference
+ratio. A surrogate still cannot substitute for the finite-volume certificate
+until those tests are widened and a validated policy is re-scored on fresh
+seeds.
 
 \subsection{Reproducibility and data availability}
 

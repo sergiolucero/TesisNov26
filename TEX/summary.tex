@@ -273,7 +273,13 @@ cost, and clears the $0.90$ robustness floor on all four joint hydraulic
 shifts ($0.9277$--$0.9902$); re-optimising for the $\text{grad}_-+\sigma_+$
 pair raises the policy to $143.75$\,\mth, which clears the $0.94$ gate on
 both $\sigma$ pairs ($0.9839$ and $0.9814$) and on the triple and nominal
-priors ($0.9941$, $0.9990$) at $+17.7\%$ cost. The certificate itself is T4 float32 because the A100 never provisioned,
+priors ($0.9941$, $0.9990$) at $+17.7\%$ cost. Its full eleven-job one-knob
+shift matrix is cleaner still: every shift and the joint $\text{grad}_-+k0_-$
+shift lands between $0.9922$ and $1.0000$ at $n=512$, and the paired
+per-scenario failure sets show the non-additivity is real (the triple's 6
+failures are not a subset of the 19 $k0_-+\sigma_+$ failures; adding
+$\text{grad}_-$ improves $\mathcal{G}$ in $87.7\%$ of paired scenarios,
+and $\text{grad}_-+k0_-$ failures are a strict subset of the triple's). The certificate itself is T4 float32 because the A100 never provisioned,
 but a float64 twin on a T4 closes the precision caveat: $0.9790$
 $\wif{0.9718, 0.9844}$ with mean cost agreeing to $2.5\times10^{-5}$. That
 cross-check caught a portability bug --- \texttt{np.linalg.eigh} leaves

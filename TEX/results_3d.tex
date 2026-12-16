@@ -1842,6 +1842,57 @@ all four clear the $0.94$ gate. The price is real --- $+34\%$ water and
 $+17.7\%$ cost against the nominal $107.11$~m$^3$/d policy --- and, again, the
 triple scores \emph{higher} than either pair.
 
+\paragraph{The whole one-knob neighbourhood of the $143.75$~m$^3$/d policy.}
+The $143.75$~m$^3$/d policy was also put through the complete ten-knob shift
+sweep, with the joint $\text{grad}\_lo + k0\_lo$ shift added as an eleventh
+job ($n=512$ each on one shared seed block $635904$--$636416$, T4 float32,
+$1810$~s). Every row clears both gates --- the minimum point estimate is
+$0.9922$ (eight misses in $512$) --- and mean $J$ moves only where the source
+budget moves ($-12.3\%$ for source\_lo, $+12.2\%$ for source\_hi, $\pm0.1\%$
+for every hydraulic or geometric knob):
+
+\begin{table}[h]
+  \centering
+  \small
+  \begin{tabular}{lccl}
+    \hline
+    one knob moved / joint shift & reliability & Wilson 95 & mean $J$ \\
+    \hline
+    $\sigma+30\%$           & 0.9922 & $[0.9801,0.9970]$ & 890\,205 \\
+    $\sigma-30\%$           & 1.0000 & $[0.9926,1.0000]$ & 891\,120 \\
+    correlation length $+50\%$ & 0.9922 & $[0.9801,0.9970]$ & 890\,487 \\
+    correlation length $-40\%$ & 1.0000 & $[0.9926,1.0000]$ & 891\,144 \\
+    source strength $+30\%$ & 1.0000 & $[0.9926,1.0000]$ & 1\,000\,304 \\
+    source strength $-30\%$ & 1.0000 & $[0.9926,1.0000]$ & 781\,386 \\
+    leak duration $+25\%$   & 1.0000 & $[0.9926,1.0000]$ & 963\,893 \\
+    gradient $+50\%$        & 1.0000 & $[0.9926,1.0000]$ & 880\,756 \\
+    gradient $-50\%$        & 0.9980 & $[0.9890,0.9997]$ & 891\,324 \\
+    conductivity $-30\%$    & 0.9980 & $[0.9890,0.9997]$ & 891\,414 \\
+    $\text{grad}\_lo + k0\_lo$ & 1.0000 & $[0.9926,1.0000]$ & 891\,100 \\
+    \hline
+  \end{tabular}
+  \caption{The full robustness matrix of the $143.75$~m$^3$/d policy, $n=512$
+  on fresh seeds $635904$--$636416$. All eleven jobs clear the $0.94$ gate.}
+  \label{tab:3d-2001-gradsig-robust}
+\end{table}
+
+\paragraph{Failure sets show the non-additivity is not noise.} Because jobs in
+a sweep share one seed block they are paired scenario-for-scenario, and the
+per-scenario $\mathcal{G}$ arrays in the part shards show that combined shifts
+do not merely add. For the $143.75$~m$^3$/d policy the triple has 6 failures
+against 19 for the $k0+\sigma$ pair: 4 are shared, 2 are triple-only (with
+violations $0.274$ and $0.188$~mg/L, both negative under $k0+\sigma$), and 15
+are $k0+\sigma$-only, five of them tiny ($0.005$--$0.050$~mg/L). Adding
+$\text{grad}\_lo$ improves $\mathcal{G}$ in $87.7\%$ of paired scenarios (mean
+difference $-0.078$~mg/L, correlation $0.743$), whereas the triple-vs-nominal
+correlation is only $0.434$ because both conductivity scale and velocity
+change. The same pattern holds for the two earlier policies: the
+$\text{grad}\_lo+k0\_lo$ failure set is a strict subset of the triple failure
+set for the nominal policy ($18$ vs $54$) and the $126.56$~m$^3$/d policy ($10$
+vs $39$). The pairwise antagonism is therefore a property of the paired fields
+rather than sampling noise, and is reported by
+\path{SCRIPTS/joint_pairs_report.py}.
+
 \subsection{The level-3 twin is an infrastructure failure, and is not reported}
 
 The natural next step is the same problem at $128\times64\times32$, where the

@@ -509,3 +509,29 @@ THREE GPU FOLLOW-UPS, AND A REPRODUCIBILITY BUG THEY CAUGHT (2026-12-15)
    had straddled/was below on the sigma pairs (0.9277); this fixed policy
    clears both sigma pairs at +17.7% mean cost and +34.2% water over the
    nominal 107.11 m3/d policy. Next free 2001 fresh-seed block: 635904.
+
+
+7. THE 143.75 m3/d POLICY'S FULL ROBUSTNESS MATRIX + PAIRED NON-ADDITIVITY
+   Spec SCRIPTS/_gradsig_shift_spec.json, 11 jobs x n=512 on one shared seed0
+   block 635904-636415, T4 float32, 1810 s, artifacts
+   out3d_colab/certify_gradsig_shift/:
+     gradsig_shift_sigma_hi    0.9922 [0.9801,0.9970]  J 890 205
+     gradsig_shift_sigma_lo    1.0000 [0.9926,1.0000]  J 891 120
+     gradsig_shift_ell_hi      0.9922 [0.9801,0.9970]  J 890 487
+     gradsig_shift_ell_lo      1.0000 [0.9926,1.0000]  J 891 144
+     gradsig_shift_source_hi   1.0000 [0.9926,1.0000]  J 1 000 304
+     gradsig_shift_source_lo   1.0000 [0.9926,1.0000]  J 781 386
+     gradsig_shift_days_hi     1.0000 [0.9926,1.0000]  J 963 893
+     gradsig_shift_grad_hi     1.0000 [0.9926,1.0000]  J 880 756
+     gradsig_shift_grad_lo     0.9980 [0.9890,0.9997]  J 891 324
+     gradsig_shift_k0_lo       0.9980 [0.9890,0.9997]  J 891 414
+     gradsig_pin_on_gradk0     1.0000 [0.9926,1.0000]  J 891 100
+   All 11 clear 0.94; min point estimate 0.9922. The policy is compliant across
+   its whole one-knob neighbourhood.
+   Paired failure-set analysis (SCRIPTS/joint_pairs_report.py) shows combined
+   shifts are non-additive rather than noise: failure sets are not nested
+   (gradsig triple vs k0_sigma: 4 shared, 2 triple-only at 0.274/0.188 mg/L,
+   15 k0_sigma-only of which 5 are 0.005-0.050 mg/L); adding grad_lo improves G
+   in 87.7% of paired scenarios (mean dG -0.078, corr 0.743); grad_lo+k0_lo
+   failures are a strict subset of the triple failures for the nominal and
+   pinopt policies. Next free 2001 fresh-seed block: 636416.

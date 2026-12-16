@@ -812,7 +812,16 @@ $0.9941$ $[0.9873,0.9973]$ on the triple and $0.9990$ $[0.9945,0.9998]$ on the
 nominal prior ($n=1024$, seeds $634880$--$635903$), so all four clear the
 $0.94$ gate. The price is $+34\%$ water and $+17.7\%$ cost against the
 nominal $107.11$~\mthree{} policy, and once more the triple scores higher
-than either pair.
+than either pair. Its full eleven-job shift matrix is equally clean: on
+$n=512$ per job (fresh seeds $635904$--$636416$) every one-knob shift and the
+joint $\text{grad}_-+k0_-$ shift lands between $0.9922$ and $1.0000$, so the
+whole one-knob neighbourhood is compliant. The paired per-scenario failure
+sets explain the non-monotonicity: for this policy the triple has 6 failures
+against 19 for $k0_-+\sigma_+$ (4 shared, 2 triple-only, 15 other-only of
+which five are tiny $0.005$--$0.050$~mg/L violations), adding $\text{grad}_-$
+improves $\mathcal{G}$ in $87.7\%$ of paired scenarios, and the
+$\text{grad}_-+k0_-$ failure set is a strict subset of the triple failure set
+for both the nominal and the $126.56$~\mthree{} policies.
 
 \subsection{Negative results and what the simulations do not establish}
 \label{sec:results-negative}

@@ -314,3 +314,68 @@ scored 0.9902 there and the triple 0.9941).
 
 Seed ledger after this work: 632832-634879 and 634880-635903 consumed; next
 free 2001 fresh-seed block is 635904.
+
+## The full robustness matrix of the 143.75 m3/d policy
+
+The sigma-pair fix was certified on its own shift, the two sigma pairs, the
+triple and the nominal prior. To give it the same robustness audit as the
+nominal 107.11 m3/d policy, the complete eleven-job sweep was run on fresh
+seeds 635904-636415 (`SCRIPTS/_gradsig_shift_spec.json`, n=512 each, T4
+float32, one shared seed0 block, 1810 s, artifacts under
+`out3d_colab/certify_gradsig_shift/`):
+
+| one knob moved / joint shift | reliability (n=512) | Wilson 95 | mean J |
+|---|---|---|---|
+| heterogeneity sigma_hi | 0.9922 | [0.9801, 0.9970] | 890 205 |
+| heterogeneity sigma_lo | 1.0000 | [0.9926, 1.0000] | 891 120 |
+| correlation length hi | 0.9922 | [0.9801, 0.9970] | 890 487 |
+| correlation length lo | 1.0000 | [0.9926, 1.0000] | 891 144 |
+| source strength hi | 1.0000 | [0.9926, 1.0000] | 1 000 304 |
+| source strength lo | 1.0000 | [0.9926, 1.0000] | 781 386 |
+| leak duration hi | 1.0000 | [0.9926, 1.0000] | 963 893 |
+| gradient hi | 1.0000 | [0.9926, 1.0000] | 880 756 |
+| gradient lo | 0.9980 | [0.9890, 0.9997] | 891 324 |
+| conductivity lo | 0.9980 | [0.9890, 0.9997] | 891 414 |
+| grad_lo + k0_lo | 1.0000 | [0.9926, 1.0000] | 891 100 |
+
+Every row clears both the 0.90 O-6 floor and the 0.94 compliance gate; the
+minimum point estimate is 0.9922 (8 misses in 512). Mean J moves only where
+the source budget moves (-12.3% for source_lo, +12.2% for source_hi, -1.2% for
+grad_hi and leak-duration hi) and is flat (±0.1%) for every hydraulic and
+geometric knob. The 143.75 m3/d policy is therefore not merely repaired on the
+two sigma pairs: its entire one-knob neighbourhood is compliant.
+
+## Why combined shifts are non-additive: paired failure sets
+
+The non-monotone ordering (triple > both sigma pairs; grad_lo + k0_lo easiest)
+was already visible in the point estimates. Because the shifts in each sweep
+share one seed0 block they are paired scenario-for-scenario, so the failure
+sets can be compared directly with `SCRIPTS/joint_pairs_report.py` (part shards
+carry the per-scenario G array). Three findings survive across the three
+certified policies:
+
+| policy (paired seeds, n) | triple vs pair | failures triple / pair | shared | triple-only | other-only | mean dG | corr |
+|---|---|---|---|---|---|---|---|
+| nominal 107.11 (625152-625663, 512) | grad_lo+k0_lo vs sigma pairs | 54 / 67 (k0sig) | 26 | 28 | 41 | -0.091 | 0.544 |
+| nominal 107.11 | triple vs grad_sigma | 54 / 85 | 47 | 7 | 38 | -0.135 | 0.830 |
+| pinopt 126.56 (631808-632831, 1024) | triple vs grad_sigma | 39 / 74 | 33 | 6 | 41 | -0.107 | 0.838 |
+| pinopt 126.56 | triple vs k0_sigma | 39 / 74 | 21 | 18 | 53 | -0.105 | 0.526 |
+| gradsig 143.75 (634880-635903, 1024) | triple vs k0_sigma | 6 / 19 | 4 | 2 | 15 | -0.078 | 0.743 |
+
+1. The failure sets are not nested. For the gradsig policy the five tiny
+   violations among the 15 k0_sigma-only scenarios are 0.005-0.050 mg/L, while
+   the two triple-only failures are 0.274 and 0.188 mg/L and are negative under
+   k0_sigma; adding grad_lo lifts 15 of the 19 k0_sigma failures above the line
+   while turning 2 cleaner scenarios into failures.
+2. Adding grad_lo on top of k0+sigma improves G in 87.7% of paired scenarios
+   (mean difference -0.078 mg/L, correlation 0.743), whereas the triple vs
+   nominal correlation is only 0.434 because both the K scaling and the
+   velocity field differ. The pairwise antagonism is a property of the paired
+   fields, not of the marginal rates.
+3. grad_lo+k0_lo is a strict subset of the triple failures in both the nominal
+   policy (18 vs 54, other-only 0) and the pinopt policy (10 vs 39), which is
+   the cleanest statement of the non-monotonicity: the individually mildest
+   pair is contained in the worst failures of the harder shifts.
+
+Seed ledger after this sweep: 635904-636415 consumed (11 jobs sharing one
+seed0, n=512 each); next free 2001 fresh-seed block is 636416.

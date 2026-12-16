@@ -1,5 +1,14 @@
 # Actions Log — Groundwater Remediation Models (PINN & FNO)
 
+> **Historical log (Phases 1–4, archived).** The entries below were written in
+> the earlier `/root/TESIS` Linux container and are kept as provenance for the
+> PINN/FNO debugging phase. The active working copy is the Windows checkout at
+> `C:\Users\USER\Downloads\TESIS\TesisNov26` (Python 3.14, no `pytest`:
+> run tests with `python tests/run_tests.py`). Current status and evidence live
+> in `DOCS/certification.txt`, `DOCS/2001_robustness.md`,
+> `DOCS/surrogate.md` and `DOCS/optimization_plan.md`. The local-run rule
+> (`local_guard.py`, AGENTS.md rule 0) still applies.
+
 Debugging the PINN/FNO groundwater transport models following `plan.md`
 (Phases 1–4). This file tracks what has been done, what is known, and what is
 next.

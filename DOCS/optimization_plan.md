@@ -287,15 +287,20 @@ exact MINLP objective; the sigmoid solution converges as
 **Deliverables:** `stoch/surrogate.py`, `out/opt/O5/fno/`,
 `out/opt/O5/surrogate_opt/`.
 
-**Status (2026-12-08):** implemented in `stoch/surrogate.py` with 12 tests in
+**Status (2026-12-15):** implemented in `stoch/surrogate.py` with 14 tests in
 `tests/test_surrogate.py`; the module generates its own training data from the
 NumPy forward model, trains the operator, reports every gate O3 quantity, and
-optimizes the SAA objective with autodiff through the network.  Gate O3 is
-**not met** at the sizes run on CPU, and the measured numbers are in
-`DOCS/surrogate.md` together with the two structural reasons (the rate vector
-enters as a linear channel, and two of the four gate metrics are degenerate on
-the default compliance point).  Treat the gate as an open commitment, not as a
-passed box.
+optimizes the SAA objective with autodiff through the network.  The original
+flat-rate model failed O3 badly (field 4.10, cost 0.198, speedup 15.7x).  A
+rate-conditioned FNO (rank-4 spectral hypernetwork + FiLM, decision-aligned
+losses) improves the measurements to field 0.443-0.502, cost 0.0681-0.0886,
+head-margin error 0.068 m, and turns the SAA policy from a cap-saturating
+failure (`sum q = 200`, FV `J = 1.095e6`) into a plausible one (`sum q = 56.42`,
+FV `J = 570924`, reliability 1.0000), but **gate O3 is still not met** (field
+and cost fail; the two passing compliance/cleanup rows are coarse) and **gate
+O6 speed is ~25x, not 100x**.  The active-learning loop is not implemented.
+The numbers, diagnostics and structural reasons are in `DOCS/surrogate.md`.
+Treat the gate as an open commitment, not as a passed box.
 
 **Gate O3:** field relative \(L^2\) \(\le5\%\); cost error \(\le2\%\);
 cleanup-time error \(\le5\%\); compliance-probability error \(\le1\%\);
@@ -543,35 +548,51 @@ optimizer iterations. Start with the CPU-sized \(128^2\) problem; move to
 
 ---
 
-## 10. Immediate next actions
+## 10. Current status and next actions (2026-12-15)
 
-1. **Create the benchmark config and well layout.**
-   `configs/opt/benchmark.yaml`, `stoch/wells.py`; reproduce the well figure
-   and check the covering radius.
-2. **Implement the random-field generator.**
-   `stoch/random_fields.py`; pass the marginal/covariance/connectivity checks.
-3. **Implement the objective and SAA.**
-   `stoch/objective.py`, `stoch/saa.py`; verify cost decomposition and SAA
-   convergence at fixed \(\mathbf{q}\).
-4. **Implement and check the adjoint.**
-   `stoch/adjoint.py`; finite-difference gradient check at one and two wells.
-5. **Implement the chance-constraint reformulations.**
-   `stoch/chance.py`; compare exact MINLP, CVaR, and sigmoid on a toy problem.
-6. **Generate the FNO dataset and train the surrogate.**
-   Include \(\mathbf{q}=0\), the capacity boundary, and asymmetric patterns.
-7. **Run the surrogate optimization with active learning.**
-   Validate the candidate with FV; add the worst scenarios; retrain.
-8. **Run the full problem and write the certificate.**
-   \(N_w=9\) then 16, \(M=2000\)–5000, independent test archive,
-   `optimization_results.md`.
-9. **Update `Actions.md` and `HUMAN.md`** with the new commands, gates, and
-   gotchas.
+The original O1-O9 list below was the plan for the 2D baseline and has been
+completed or superseded.  Current status:
 
-### Definition of done for the first end-to-end solve
+* **O0-O4 (2D baseline):** implemented and tested in `stoch/config.py`,
+  `stoch/random_fields.py`, `stoch/objective.py`, `stoch/saa.py`,
+  `stoch/chance.py`, `stoch/adjoint.py`, `stoch/optimize.py`; the accepted 2D
+  certificate is the float32 2-well policy (`J = 428,592` train / `428,579`
+  test) and the quick subset runs through `tests/run_tests.py`.
+* **O-5 (FNO surrogate):** implemented in `stoch/surrogate.py` and tested
+  (`tests/test_surrogate.py`, 14 tests), but gate O3 and gate O6 still fail
+  after the 2026-12-15 rate-conditioned refinement; see
+  `DOCS/surrogate.md`.  The active-learning loop is not implemented.
+* **3D 2001 problem:** resolved on the 107.11 m3/d four-well policy
+  (`c2001_m256_t4`, 0.9844 on fresh seeds 609216-611263) and its T4-float64
+  check (0.9790 on seeds 629760-631807); the full robustness matrix for the
+  143.75 m3/d policy is in `DOCS/2001_robustness.md`, the certification ledger
+  in `DOCS/certification.txt`.  The level-3 128x64x32 twin remains withdrawn
+  as an infrastructure failure (six launches, no artifact).
+* **Fleet:** T4/L4 are usable; A100 is blocked by quota/entitlement and 503s.
+* **Tests:** `python tests/run_tests.py --min-tests 250` ran 521 tests in
+  327.9 s, OK (skipped=2), on 2026-12-15.  `DOCS/Actions.md` is archived as a
+  Phases 1-4 log with a banner pointing at the active Windows checkout.
 
-- O0–O4 and O7 green on the \(N_w=9\), 2D, log-normal-\(K\) baseline.
+Open items, in priority order:
+
+1. **Where the surrogate can win:** the 2D speedup gate is denominator-limited;
+   any future O-5 work should target a 3D forward model whose solve costs
+   seconds or more, not further 80x40 CPU tuning.
+2. **Accuracy before optimization:** field and cost errors are still 20-50x and
+   3-4x above gate.  Needed: a near-constraint compliance test set (the 2001
+   lattice is the natural one), FV-in-the-loop validation, and the missing
+   active-learning/trust-region loop before any surrogate-only policy is
+   reported.
+3. **3D level-3:** only revisit if a specific scientific question needs the
+   refined grid; the current 2001 results do not.
+4. **Housekeeping:** keep this file, `DOCS/surrogate.md`, `DOCS/certification.txt`
+   and the thesis/article sources aligned with new certificates.
+
+### Definition of done for the first end-to-end solve (original plan, kept for reference)
+
+- O0-O4 and O7 green on the \(N_w=9\), 2D, log-normal-\(K\) baseline.
 - A policy \(\mathbf{q}^\star\) with:
-  - out-of-sample reliability \(\ge95\%\);
+  - out-of-sample reliability \(\ge95\%\) ;
   - out-of-sample cost within \(5\%\) of the training SAA estimate;
   - expected cleanup time and residual mass reported with confidence
     intervals;

@@ -830,10 +830,16 @@ The negative results are part of the evidence and are stated here for the
 record rather than left in footnotes.
 \begin{enumerate}[leftmargin=1.6em,itemsep=2pt]
 \item \textbf{The operator surrogate fails its gate.} Stage O-5 of
-\S\ref{sec:pinn-status} (field $4.10$, cost error $0.198$, speedup
-$15.7\times$) is a failed gate, not an incomplete experiment: the two passing
-metrics are coarse one-sample tests. No three-dimensional PINN or FNO policy
-exists.
+\S\ref{sec:pinn-status} is a failed gate, not an incomplete experiment. The
+flat model measured field $4.10$, cost error $0.198$, speedup $15.7\times$;
+a rate-conditioned FNO with decision-aligned losses improves this to field
+$0.443$--$0.502$, cost error $0.068$--$0.089$ and speedup $\sim25\times$, and
+turns the surrogate-optimised policy from a cap-saturating \emph{safe-by-luck}
+design into a plausible one ($\sum q=56.42$~\mthree, FV mean
+$J=5.71\times10^5$, reliability $1.0$). The accuracy gates are still missed by
+an order of magnitude on field and by 3.4--4.4-fold on cost; the two passing
+metrics are coarse one-sample tests; and the active-learning loop is not
+implemented. No three-dimensional PINN or FNO policy exists.
 \item \textbf{The wide-box capacity policy cannot be rescued by water.} On the
 $200\times400\times20$\,m box ($131\,072$ cells, $15\,292$ KL modes), both
 cards spend the full $200$~\mthree{} plant capacity over nine wells and reach

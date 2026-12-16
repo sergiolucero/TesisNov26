@@ -59,12 +59,16 @@ $1.61\times10^{-2}$ over five seeds ($1.42\times10^{-2}$ interior), with a
 structural residual floor $1/\varepsilon$ from the inlet ramp and
 seed-to-seed spread of $7$--$12\times$; the coordinate-augmented 1-D FNO
 reaches a $1.99\times10^{-2}$ median at 250 epochs. The 2-D FNO surrogate of
-stage O-5 fails O3 and O6: field relative $L^2$ $4.10$ (requirement $0.05$),
-mean cost error $0.198$ (requirement $0.02$), speedup $15.7\times$ (requirement
-$100\times$), with its two passing metrics resolved only to $1/162=0.6\%$ and
-$0.12\%$ of a multi-thousand-day cleanup. A surrogate is not a forward model
-until it passes the functional-accuracy gate, and the certified three-dimensional
-results of this article come from the finite-volume solver.
+stage O-5 fails O3 and O6. The flat model measured field relative $L^2$ $4.10$
+(requirement $0.05$), mean cost error $0.198$ (requirement $0.02$) and speedup
+$15.7\times$ (requirement $100\times$); a rate-conditioned FNO with
+decision-aligned losses improves these to $0.443$--$0.502$, $0.068$--$0.089$
+and $\sim25\times$, respectively, and produces a plausible instead of a
+cap-saturating surrogate-optimised policy, but still misses every accuracy and
+speed gate, with its two passing metrics resolved only to $1/162=0.6\%$ and
+below the $182.5$\,d recording interval. A surrogate is not a forward model
+until it passes the functional-accuracy gate, and the certified
+three-dimensional results of this article come from the finite-volume solver.
 
 \item \textbf{The certified policy meets the robustness floor under ten
 one-knob prior shifts.} No shift falls below $0.92$; the hydraulic knobs
@@ -131,9 +135,13 @@ finite-volume policy does.
 \end{enumerate}
 The order matters: accuracy gates come before speed, and speed is measured on
 the forward model that is actually being replaced. The 2-D stage O-5 failure is
-a useful template for what not to accept: a surrogate with a four-fold field
-error and a $20\%$ cost error can still agree on a coarse compliance
-probability and drive the optimizer to a safe-by-luck policy.
+a useful template for what not to accept: the flat surrogate had a four-fold
+field error and a $20\%$ cost error, yet still agreed on a coarse compliance
+probability and drove the optimizer to a safe-by-luck policy; rate conditioning
+and decision-aligned losses improve the field error nine-fold and the cost error
+2.2--2.9-fold and remove the cap-saturating behaviour, but the remaining
+$7$--$9\%$ cost scatter and $\sim25\times$ speedup still show why a surrogate
+cannot substitute for the finite-volume certificate.
 
 \subsection{Reproducibility and data availability}
 

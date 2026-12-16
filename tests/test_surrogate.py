@@ -156,6 +156,29 @@ class OperatorTest(unittest.TestCase):
         self.assertEqual(tuple(out.shape), (3, 21, 16, 32))
         self.assertTrue(torch.isfinite(out).all())
 
+    def test_conditioned_operator_uses_the_rate_vector(self):
+        """The hypernetwork makes the operator output depend on q, with a gradient."""
+        net = FNO2d(cin=3, cout=2, width=4, modes=(4, 4), layers=1, cond_dim=2)
+        x = torch.zeros(2, 3, 6, 10)
+        qa = torch.zeros(2, 2)
+        qb = torch.ones(2, 2)
+        oa = net(x, qa)
+        ob = net(x, qb)
+        self.assertEqual(tuple(oa.shape), (2, 2, 6, 10))
+        self.assertGreater(float((oa - ob).abs().max()), 0.0)
+        q = torch.full((2, 2), 0.5, requires_grad=True)
+        out = net(x, q)
+        out.sum().backward()
+        self.assertIsNotNone(q.grad)
+        self.assertGreater(float(q.grad.abs().sum()), 0.0)
+        self.assertTrue(torch.isfinite(q.grad).all())
+
+    def test_pooled_operator_keeps_the_input_resolution(self):
+        net = FNO2d(cin=3, cout=2, width=4, modes=(4, 4), layers=1, pool=2)
+        out = net(torch.zeros(1, 3, 12, 20))
+        self.assertEqual(tuple(out.shape), (1, 2, 12, 20))
+        self.assertTrue(torch.isfinite(out).all())
+
     def test_modes_larger_than_grid_are_clamped(self):
         net = FNO2d(cin=3, cout=2, width=4, modes=(64, 64), layers=1)
         out = net(torch.zeros(1, 3, 6, 10))

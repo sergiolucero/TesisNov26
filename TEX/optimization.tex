@@ -1535,88 +1535,106 @@ The operator predicts the concentration field at every fifth recording step plus
 the steady head field, and the cost model then reads $C_{\mathrm{well}}$,
 $C_{\mathrm{record}}$ and $C_{\mathrm{final}}$ off the predicted fields through
 the same extracted-mass functional the forward model uses. Training used 20
-scenarios $\times$ 31 rate vectors ($620$ forward solves, $118$\,s); the test set
-crossed both generalisation axes, 6 unseen scenarios $\times$ 27 unseen rate
-vectors $=162$ samples. Table~\ref{tab:o5gate} gives the outcome: gate O3 is not
+scenarios $\times$ 31 rate vectors ($620$ forward solves, $110$--$118$\,s); the
+test set crossed both generalisation axes, 6 unseen scenarios $\times$ 27 unseen
+rate vectors $=162$ samples. Table~\ref{tab:o5gate} gives the outcome for the
+first flat-rate model and for two rate-conditioned refinements. Gate O3 is not
 met, and neither is O6.
 
 \begin{table}[htbp]
 \centering
-\small
-\begin{tabular}{@{}lrrl@{}}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrl@{}}
 \toprule
-\tabhead{Quantity} & \tabhead{Threshold} & \tabhead{Measured} & \tabhead{Pass}\\
+\tabhead{Quantity} & \tabhead{Threshold} & \tabhead{Flat} & \tabhead{Cond.\ A} & \tabhead{Cond.\ C} & \tabhead{Pass}\\
 \midrule
-field relative $L^2$, final field      & $\le 0.05$   & $4.10$   & no\\
-mean cost error                        & $\le 0.02$   & $0.198$  & no\\
-cleanup-time error                     & $\le 0.05$   & $0.0012$ & yes$^{\ast}$\\
-compliance-probability error           & $\le 0.01$   & $0.000$  & yes$^{\ast}$\\
-surrogate speedup (gate O6)            & $\ge 100\times$ & $15.7\times$ & no\\
+field relative $L^2$, final field      & $\le 0.05$   & $4.10$ & $0.443$ & $0.502$ & no\\
+mean cost error                        & $\le 0.02$   & $0.198$ & $0.0886$ & $0.0681$ & no\\
+cleanup-time error                     & $\le 0.05$   & $0.0012$ & $0.000$ & $0.000$ & yes$^{\ast}$\\
+compliance-probability error           & $\le 0.01$   & $0.000$ & $0.000$ & $0.000$ & yes$^{\ast}$\\
+surrogate speedup (gate O6)            & $\ge 100\times$ & $15.7\times$ & $24.8\times$ & $26.9\times$ & no\\
+head margin error (not a gate row)     & ---          & $0.081$\,m & $0.132$\,m & $0.068$\,m & ---\\
 \bottomrule
 \end{tabular}
 \caption{Stage O-5 on the \texttt{quick} grid ($80\times40$, 100 steps; 162
-held-out samples). $^{\ast}$Both passing rows are coarse instruments rather
-than evidence of accuracy (Section~\ref{sec:surrogate-measured}).}
+held-out samples). Flat: width 32, 4 layers, no rate conditioning. Conditioned
+A/C: width 16, 2 layers, rank-4 spectral hypernetwork + FiLM on the rate vector,
+modes $12\times8$; A trains 120 epochs with $\lambda_{\mathrm{rel}}=0.5$,
+$\lambda_{\mathrm{rec}}=0.2$, C trains 100 epochs with
+$\lambda_{\mathrm{rel}}=2$, $\lambda_{\mathrm{rec}}=0.5$,
+$\lambda_{\mathrm{cost}}=0.5$. $^{\ast}$Both passing rows are coarse
+instruments rather than evidence of accuracy
+(Section~\ref{sec:surrogate-measured}); source \texttt{DOCS/surrogate.md}.}
 \label{tab:o5gate}
 \end{table}
 
-Three things follow, and none of them is a shortage of epochs.
+Four things follow, and none of them is a shortage of epochs.
 
 \emph{The two passing rows are measured at the resolution of one sample.}  The
 compliance-probability error is zero because the surrogate and the finite-volume
 model flag the same 6 of 162 samples, so the metric moves in steps of
 $1/162=0.6\%$ and a missed violation would still read $0.6\%$.  The cleanup-time
-error of $0.12\%$ is relative to cleanup times of thousands of days, i.e. a
-fraction of the 182.5-day recording interval.  With six constraint-active
-draws, those two rows test a surrogate on six samples of the tail it is supposed
-to protect, and nothing else.
+error is relative to cleanup times of thousands of days, i.e.\ below the
+182.5-day recording interval.  With six constraint-active draws, those two rows
+test a surrogate on six samples of the tail it is supposed to protect, and
+nothing else.
 
-\emph{The decision-relevant error is the cost error, not the field norm.}  A
-relative $L^2$ of $4.10$ over a mostly empty domain is a weak instrument (a
-background that is a few hundredths of a mg/L too high dominates the norm where
-the decision-relevant concentrations are right), while a $20\%$ mean cost error
-is not.  The cause is the conditioning of \eqref{eq:fno}: the rate vector enters
-as one linear channel per well, so the network must learn a nonlinear map -- the
-extraction operator depends on $\mathbf{q}$ and the transport is not separable --
-through an additive encoding it has seen 31 examples of.  A non-additive encoding,
-or conditioning the spectral weights on $\mathbf{q}$ as a hypernetwork, is the
-obvious repair and is not implemented.
+\emph{Rate conditioning fixes the architecture, not yet the accuracy.}  The flat
+model had to learn a nonlinear response (the extraction operator depends on
+$\mathbf{q}$ and transport is not separable) through one linear well channel.
+Giving the rate vector its own embedding that feeds rank-4 additive spectral
+bases and a FiLM modulation, and adding decision-aligned losses on the final
+field, the extracted records and the operating cost, improves the field error
+about 9-fold ($4.10\to0.443$--$0.502$) and the cost error 2.2--2.9-fold
+($0.198\to0.0681$--$0.0886$).  Conditioned C buys the lower cost error and the
+better head margin at a slight loss of global field norm.  The remaining error
+is concentrated where the plume is: cells with true $C\ge10$ carry 70.5\% of the
+squared field error and $1\le C<10$ another 27.8\%, while background cells
+contribute almost nothing; per-sample relative errors are skewed by
+flushed-plume samples.  Mean predicted cost is within 0.25\% of the true mean
+but its per-sample scatter is 8.9\%, and the compliance variable $G$ tracks the
+FV with correlation 0.895 and MAE 0.35\,mg/L.  The accuracy gates are still
+missed by an order of magnitude on field and by 3.4--4.4-fold on cost.
 
-\emph{A surrogate error becomes a decision error through the penalty.}  Driven
-by the differentiable program \eqref{eq:surrogateprogram}, the surrogate returns
-every well open and $\sum_i q_i=Q_{\max}$ at objective $7.29\times10^{7}$, because
-it believes the constraint is violated everywhere.  Re-scored with the finite
-volume model that policy has mean cost $1.095\times10^{6}$ and reliability
-$1.0000$: perfectly reliable, and $70\%$ more expensive than the small-sample
-policy the certificate rejects ($6.45\times10^{5}$, reliability $0.8975$).  The
-squared hinge at $\rho_g=10^{6}$ converts a factor-4 field error into a
-pumping decision without bound; here it failed safely, which is a property of
-this grid and not of the method.
+\emph{Decision usefulness improved with the architecture.}  Driven by the
+differentiable program \eqref{eq:surrogateprogram}, the flat surrogate returned
+every well open and $\sum_i q_i=Q_{\max}=200$~\si{m^3/d} at objective
+$7.29\times10^{7}$, because it believed the constraint was violated everywhere.
+Re-scored with the finite-volume model that policy had mean cost
+$1.095\times10^{6}$ and reliability $1.0000$: perfectly reliable, and 92\% more
+expensive than the conditioned policy on the same 20-scenario training archive.
+The conditioned surrogate returns $\sum_i q_i=56.42$~\si{m^3/d} (well~6 at
+$48.07$, well~3 at $4.69$), surrogate objective $4.946\times10^{5}$, which the
+FV re-scores at mean $J=5.709\times10^{5}$ with reliability $1.0000$ in
+$2.45$\,s, a 13.4\% surrogate-to-FV gap.  That is no longer a catastrophic
+decision error, but it still needs FV validation: this is a negative gate
+result, not a certified surrogate policy.
 
 \paragraph{Why the speedup gate is a statement about the forward model.}
-Best-of-three timings on an idle machine give $13.2$\,ms per sample against
-$206.6$\,ms for the NumPy forward solve, i.e. $15.7\times$ (the ratio scatters
-$9$--$17\times$ because a $13$\,ms call is not reliably timed on a shared
-machine).  The gate asks for $100\times$, i.e. under $1.5$\,ms -- a number no
-full-resolution $21$-channel field prediction reaches on this grid, and the
-denominator is why.  The 2D forward solve costs $0.15$\,s per scenario and a
-16-scenario compass evaluation $2.4$\,s, so nothing can be worth $100\times$
-against a model that is already fast.  The crossover is arithmetic: $100\times$
-against a $13$\,ms surrogate requires a forward model costing $1.32$\,s per
-sample.  The 3D solves in this record are of that order or larger --- $93$--$129$\,s
-per $64$-scenario archive even batched on a GPU
-(Table~\ref{tab:3d-level3-cost}) --- while a 2D scenario costs $0.15$\,s.  Gate
-O6 therefore sits near its boundary for reasons that have nothing to do with the
-operator's quality: it measures the denominator.  The surrogate's business case
-is set by the cost of the forward model, while its acceptance is set by the
-accuracy gates -- and it is O3, not O6, that stage O-5 fails, so moving to a
-grid where O6 passes changes nothing.
+The conditioned model calls at $4.5$--$8.8$\,ms per sample against
+$111$--$237$\,ms for the NumPy forward solve on the $80\times40$ grid, i.e.\
+$25$--$27\times$ (shared-machine timing moves both numbers together; the
+original flat best-of-three was $13.2$\,ms against $206.6$\,ms, $15.7\times$).
+The gate asks for $100\times$: even a $4.5$\,ms call requires a forward model of
+at least $0.45$\,s per scenario, and the 2D solve is $\sim0.15$\,s.  A
+full-resolution 21-channel field prediction cannot reach $100\times$ on this
+grid.  The crossover is arithmetic: $100\times$ against a $13$\,ms surrogate
+requires a forward model costing $1.32$\,s per sample.  The 3D solves in this
+record are of that order or larger --- $93$--$129$\,s per $64$-scenario archive
+even batched on a GPU (Table~\ref{tab:3d-level3-cost}) --- while a 2D scenario
+costs $0.15$\,s.  Gate O6 therefore sits near its boundary for reasons that have
+nothing to do with the operator's quality: it measures the denominator.  The
+surrogate's business case is set by the cost of the forward model, while its
+acceptance is set by the accuracy gates --- and it is O3, not O6, that fails
+here, so moving to a grid where O6 passes changes nothing.
 
-Not measured, and stated as a gap rather than a result: gate O5 (robustness
-under distribution shift in correlation length, $\sigma_G$, source strength) was
-never run, and gate O3's two compliance-relevant rows would need a test set
-widened near the constraint -- the 2001 lattice is the natural place to do it --
-before they could be called a measurement.
+Not measured, and stated as a gap rather than a result: the active-learning and
+trust-region loop was not implemented; gate O5 (robustness under distribution
+shift in correlation length, $\sigma_G$, source strength) was never run; and
+gate O3's two compliance-relevant rows would need a test set widened near the
+constraint -- the 2001 lattice is the natural place to do it -- before they
+could be called a measurement.
 
 \subsection{Derivative-free and global methods}
 

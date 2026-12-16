@@ -274,29 +274,58 @@ def build_dataset(
 if HAS_TORCH:
 
     class SpectralConv2d(nn.Module):
-        """Truncated Fourier convolution: learn the low modes, discard the rest."""
+        """Truncated Fourier convolution, optionally conditioned on the rates.
 
-        def __init__(self, cin: int, cout: int, modes: tuple[int, int]):
+        The rate vector enters as a small embedding ``e(q)``; a low-rank
+        hypernetwork turns it into coefficients ``a(q)`` of an additive basis of
+        spectral kernels ``W(q) = W + sum_r a_r(q) U_r``.  That makes the
+        operator's Fourier weights themselves depend on the decision, instead of
+        forcing a nonlinear response through a linear input channel.
+        """
+
+        def __init__(self, cin: int, cout: int, modes: tuple[int, int],
+                     rank: int = 4):
             super().__init__()
             self.m1, self.m2 = int(modes[0]), int(modes[1])
+            self.rank = int(rank)
             scale = 1.0 / max(1, cin * self.m1 * self.m2)
             self.w = nn.Parameter(
                 torch.randn(cin, cout, self.m1, self.m2, dtype=torch.complex64) * scale
             )
+            self.u = nn.Parameter(
+                torch.randn(self.rank, cin, cout, self.m1, self.m2,
+                            dtype=torch.complex64) * (0.1 * scale)
+            )
 
-        def forward(self, x: "torch.Tensor") -> "torch.Tensor":
+        def forward(self, x: "torch.Tensor",
+                    code: "torch.Tensor | None" = None) -> "torch.Tensor":
             B, _, H, W = x.shape
             xf = torch.fft.rfft2(x, norm="ortho")
             m1 = min(self.m1, H)
             m2 = min(self.m2, W // 2 + 1)
-            out = torch.zeros(B, self.w.shape[1], H, W // 2 + 1, dtype=torch.complex64)
-            out[:, :, :m1, :m2] = torch.einsum(
-                "bihw,iohw->bohw", xf[:, :, :m1, :m2], self.w[:, :, :m1, :m2]
-            )
+            xs = xf[:, :, :m1, :m2]
+            out = torch.zeros(B, self.w.shape[1], H, W // 2 + 1,
+                              dtype=torch.complex64)
+            base = torch.einsum("bihw,iohw->bohw", xs, self.w[:, :, :m1, :m2])
+            if code is not None:
+                for r in range(self.rank):
+                    ur = self.u[r, :, :, :m1, :m2]
+                    out[:, :, :m1, :m2] = out[:, :, :m1, :m2] + (
+                        code[:, r].view(B, 1, 1, 1)
+                        * torch.einsum("bihw,iohw->bohw", xs, ur)
+                    )
+            out[:, :, :m1, :m2] = out[:, :, :m1, :m2] + base
             return torch.fft.irfft2(out, s=(H, W), norm="ortho")
 
     class FNO2d(nn.Module):
-        """A small 2D Fourier neural operator with a pointwise residual path."""
+        """A small 2D Fourier neural operator with a pointwise residual path.
+
+        If ``cond_dim > 0`` the model is conditioned on a rate vector of that
+        dimension (a hypernetwork on the spectral kernels plus FiLM on the hidden
+        features).  With ``cond_dim = 0`` it is the plain FNO from the first
+        version.  ``pool > 1`` runs the operator on an average-pooled grid and
+        bilinearly upsamples the output, trading fine resolution for speed.
+        """
 
         def __init__(
             self,
@@ -305,11 +334,18 @@ if HAS_TORCH:
             width: int = 32,
             modes: tuple[int, int] = (12, 8),
             layers: int = 4,
+            cond_dim: int = 0,
+            rank: int = 4,
+            cond_width: int = 32,
+            pool: int = 1,
         ):
             super().__init__()
+            self.cond_dim = int(cond_dim)
+            self.pool = int(pool)
+            self.rank = int(rank)
             self.lift = nn.Conv2d(cin, width, 1)
             self.spec = nn.ModuleList(
-                [SpectralConv2d(width, width, modes) for _ in range(layers)]
+                [SpectralConv2d(width, width, modes, rank=rank) for _ in range(layers)]
             )
             self.point = nn.ModuleList(
                 [nn.Conv2d(width, width, 1) for _ in range(layers)]
@@ -317,12 +353,51 @@ if HAS_TORCH:
             self.proj = nn.Sequential(
                 nn.Conv2d(width, 2 * width, 1), nn.GELU(), nn.Conv2d(2 * width, cout, 1)
             )
+            if self.cond_dim > 0:
+                self.embed = nn.Sequential(
+                    nn.Linear(self.cond_dim, cond_width), nn.GELU(),
+                    nn.Linear(cond_width, cond_width), nn.GELU(),
+                )
+                self.hyper = nn.ModuleList(
+                    [nn.Linear(cond_width, rank) for _ in range(layers)]
+                )
+                self.film = nn.ModuleList(
+                    [nn.Linear(cond_width, 2 * width) for _ in range(layers)]
+                )
+                # start close to the plain FNO (small modulation, zero bias)
+                for head in list(self.hyper) + list(self.film):
+                    nn.init.normal_(head.weight, std=0.02)
+                    nn.init.zeros_(head.bias)
 
-        def forward(self, x: "torch.Tensor") -> "torch.Tensor":
-            h = self.lift(x)
-            for s, p in zip(self.spec, self.point):
-                h = F.gelu(s(h) + p(h))
-            return self.proj(h)
+        def forward(self, x: "torch.Tensor",
+                    q: "torch.Tensor | None" = None) -> "torch.Tensor":
+            H0, W0 = x.shape[-2:]
+            emb = None
+            if self.cond_dim > 0:
+                if q is None:
+                    # recover q from the impulse channels (max over the single
+                    # cell is the channel value) so ``model(x)`` still works
+                    q = x[:, WELL_CHANNEL_0:WELL_CHANNEL_0 + self.cond_dim].amax(
+                        dim=(2, 3))
+                emb = self.embed(q.float())
+            h = x
+            if self.pool > 1:
+                hp = F.avg_pool2d(h, self.pool)
+            else:
+                hp = h
+            h = self.lift(hp)
+            for i, (s, p) in enumerate(zip(self.spec, self.point)):
+                code = torch.tanh(self.hyper[i](emb)) if emb is not None else None
+                h = s(h, code) + p(h)
+                if emb is not None:
+                    gb = self.film[i](emb).view(x.shape[0], 2, -1, 1, 1)
+                    h = h * (1.0 + 0.1 * gb[:, 0]) + 0.1 * gb[:, 1]
+                h = F.gelu(h)
+            out = self.proj(h)
+            if self.pool > 1:
+                out = F.interpolate(out, size=(H0, W0), mode="bilinear",
+                                    align_corners=False)
+            return out
 
     def _records_torch(pred: "torch.Tensor", d: SurrogateData):
         """Read the three records the cost model needs, differentiably."""
@@ -363,6 +438,14 @@ if HAS_TORCH:
         layers: int = 4,
         lam_cells: float = 8.0,
         lam_mass: float = 1.0,
+        lam_rel: float = 0.5,
+        lam_records: float = 0.2,
+        lam_cost: float = 0.0,
+        cost: Optional[CostConfig] = None,
+        grid=None,
+        cond_dim: Optional[int] = None,
+        rank: int = 4,
+        pool: int = 1,
         seed: int = 0,
         log: Optional[callable] = None,
     ):
@@ -376,7 +459,10 @@ if HAS_TORCH:
         torch.manual_seed(seed)
         n, cin, ny, nx = d.x.shape
         cout = d.y.shape[1]
-        model = FNO2d(cin, cout, width=width, modes=modes, layers=layers)
+        if cond_dim is None:
+            cond_dim = int(d.q.shape[1])
+        model = FNO2d(cin, cout, width=width, modes=modes, layers=layers,
+                      cond_dim=cond_dim, rank=rank, pool=pool)
         opt = torch.optim.Adam(model.parameters(), lr=lr)
         sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(epochs, 1))
         gen = torch.Generator().manual_seed(seed)
@@ -388,6 +474,19 @@ if HAS_TORCH:
 
         x_all = torch.from_numpy(d.x)
         y_all = torch.from_numpy(d.y)
+        q_all = torch.from_numpy((d.q / max(d.q_max, 1e-12)).astype(np.float32))
+        # Global target energies: a fixed denominator keeps the concentration-
+        # space losses comparable across batches when target energies span six
+        # orders of magnitude (a flushed plume has almost no mass to normalise by).
+        with torch.no_grad():
+            tf_all = torch.expm1(torch.clamp(y_all[:, -2], 0.0, 12.0))
+            sc_field = (tf_all ** 2).sum(dim=(1, 2)).mean().clamp(min=1e-6)
+            tw_all, tr_all, tfin_all = _records_torch(y_all, d)
+            sc_well = (tw_all ** 2).sum(dim=(1, 2)).mean().clamp(min=1e-6)
+            sc_rec = (tr_all ** 2).sum(dim=(1, 2)).mean().clamp(min=1e-6)
+            sc_fin = (tfin_all ** 2).sum(dim=1).mean().clamp(min=1e-6)
+            J_all = torch.from_numpy(np.asarray(d.J, dtype=np.float32))
+        y_cap = float(d.y.max()) + 0.25
         n_val = max(1, n // 6)
         perm = torch.randperm(n, generator=gen).numpy()
         val_idx, tr_idx = perm[:n_val], perm[n_val:]
@@ -398,11 +497,47 @@ if HAS_TORCH:
             tot, nb = 0.0, 0
             for s in range(0, len(order), batch):
                 idx = torch.from_numpy(order[s:s + batch])
-                xb, yb = x_all[idx], y_all[idx]
-                pred = model(xb)
+                xb, yb, qb = x_all[idx], y_all[idx], q_all[idx]
+                pred = model(xb, qb)
                 p_conc, t_conc = pred[:, :-1], yb[:, :-1]
                 l_field = ((p_conc - t_conc) ** 2 * w_cells.expand_as(t_conc)).mean()
                 l_head = ((pred[:, -1] - yb[:, -1]) ** 2).mean()
+                # Decision-aligned terms: the gate's field metric is a relative
+                # L2 on the final concentration field, and the cost depends on
+                # the well/compliance/final records, so supervise both in
+                # concentration space (not only in log1p space).
+                l_rel = torch.zeros(())
+                if lam_rel > 0:
+                    # concentration-space relative L2 on the final field,
+                    # normalised by the dataset's global target energy
+                    pf = torch.expm1(torch.clamp(pred[:, -2], 0.0, y_cap))
+                    tf = torch.expm1(torch.clamp(yb[:, -2], 0.0, 12.0))
+                    l_rel = ((pf - tf) ** 2).sum(dim=(1, 2)).mean() / sc_field
+                l_rec = torch.zeros(())
+                l_cost = torch.zeros(())
+                if lam_records > 0 or (lam_cost > 0 and cost is not None):
+                    pl = torch.clamp(pred[:, :-1], 0.0, y_cap)
+                    pfull = torch.cat([pl, pred[:, -1:]], dim=1)
+                    pw, pr, pfin = _records_torch(pfull, d)
+                    if lam_records > 0:
+                        tw, tr, tfin = _records_torch(yb, d)
+                        l_rec = (((pw - tw) ** 2).sum(dim=(1, 2)).mean() / sc_well
+                                 + ((pr - tr) ** 2).sum(dim=(1, 2)).mean() / sc_rec
+                                 + ((pfin - tfin) ** 2).sum(dim=1).mean() / sc_fin)
+                    if lam_cost > 0 and cost is not None:
+                        # match the quantity the gate scores: the per-sample
+                        # relative error of the operating cost J
+                        q_phys = qb * d.q_max
+                        res_w = torch.as_tensor(
+                            np.ones(pfin.shape[1]) if d.res_weight is None
+                            else d.res_weight, dtype=pfin.dtype)
+                        vol = grid.cell_volume if grid is not None else 1.0
+                        J_pred = (cost.c_e * q_phys.sum(dim=1) * (d.nsteps * d.dt)
+                                  + cost.c_w * (pw * q_phys[:, None, :]).sum(dim=(1, 2))
+                                  * (d.stride * d.dt)
+                                  + cost.c_m * (pfin * res_w).sum(dim=1) * vol)
+                        Jb = J_all[idx].clamp(min=1e-6)
+                        l_cost = (((J_pred - Jb) / Jb) ** 2).mean()
                 # mass in log1p space: at initialisation expm1 of an arbitrary
                 # prediction overflows the term and swamps the field loss, so the
                 # residual is taken after the same log the targets are stored in
@@ -415,7 +550,8 @@ if HAS_TORCH:
                 # per-sample relative error would blow the loss up by 6 orders
                 denom = m_true.detach().mean().clamp(min=1e-3)
                 l_mass = (((m_pred - m_true) / denom) ** 2).mean()
-                loss = l_field + 0.1 * l_head + lam_mass * l_mass
+                loss = (l_field + lam_rel * l_rel + lam_records * l_rec
+                        + lam_cost * l_cost + 0.1 * l_head + lam_mass * l_mass)
                 opt.zero_grad()
                 loss.backward()
                 torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -426,7 +562,7 @@ if HAS_TORCH:
             model.eval()
             with torch.no_grad():
                 idx = torch.from_numpy(val_idx)
-                pv = model(x_all[idx])
+                pv = model(x_all[idx], q_all[idx])
                 lv = float((((pv[:, :-1] - y_all[idx][:, :-1]) ** 2)
                             * w_cells.expand_as(pv[:, :-1])).mean())
             hist["epoch"].append(ep)
@@ -438,10 +574,14 @@ if HAS_TORCH:
 
     def _predict(model, d: SurrogateData, idx: np.ndarray, batch: int = 16) -> np.ndarray:
         out = []
+        q_norm = (d.q / max(d.q_max, 1e-12)).astype(np.float32)
         with torch.no_grad():
             for s in range(0, len(idx), batch):
-                xb = torch.from_numpy(d.x[idx[s:s + batch]])
-                out.append(model(xb).cpu().numpy())
+                sl = idx[s:s + batch]
+                xb = torch.from_numpy(d.x[sl])
+                qb = torch.from_numpy(q_norm[sl])
+                out.append(model(xb, qb if getattr(model, "cond_dim", 0) > 0
+                                 else None).cpu().numpy())
         return np.concatenate(out, axis=0)
 
     def surrogate_saa_objective(
@@ -469,7 +609,10 @@ if HAS_TORCH:
         xb = x0.clone()
         for k in range(q.numel()):
             xb[:, WELL_CHANNEL_0 + k] = (q[k] / d.q_max) * x0[:, WELL_CHANNEL_0 + k]
-        pred = model(xb)
+        qb = None
+        if getattr(model, "cond_dim", 0) > 0:
+            qb = (q / d.q_max).view(1, -1).expand(xb.shape[0], -1)
+        pred = model(xb, qb)
         C_well, C_rec, C_final = _records_torch(pred, d)
         res_w = torch.as_tensor(
             np.ones(C_final.shape[1]) if d.res_weight is None else d.res_weight,
@@ -480,7 +623,7 @@ if HAS_TORCH:
         vol = grid.cell_volume if grid is not None else 1.0
         J = (cost.c_e * q.sum() * (d.nsteps * d.dt)
              + cost.c_w * (C_well * q.view(1, 1, -1)).sum(dim=(1, 2)) * dt_eff
-             + cost.c_m * C_final.sum(dim=1) * vol)
+             + cost.c_m * (C_final * res_w).sum(dim=1) * vol)
         i0 = int(np.floor(cost.window_start * C_rec.shape[1]))
         G = C_rec.max(dim=2).values[:, i0:].max(dim=1).values
         head = pred[:, -1].reshape(pred.shape[0], -1)
@@ -704,6 +847,19 @@ def main() -> int:
     ap.add_argument("--opt-iters", type=int, default=200)
     ap.add_argument("--out", default=str(ROOT / "out" / "opt" / "O5"))
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rank", type=int, default=4,
+                    help="rank of the rate-conditioned spectral kernel basis")
+    ap.add_argument("--pool", type=int, default=1,
+                    help="operate on an average-pooled grid of this factor")
+    ap.add_argument("--no-cond", action="store_true",
+                    help="disable rate conditioning (the stage O-5 baseline)")
+    ap.add_argument("--lam-rel", type=float, default=0.5,
+                    help="weight of the concentration-space final-field rel-L2 loss")
+    ap.add_argument("--lam-records", type=float, default=0.2,
+                    help="weight of the decision-record relative losses")
+    ap.add_argument("--lam-mass", type=float, default=1.0)
+    ap.add_argument("--lam-cost", type=float, default=0.5,
+                    help="weight of the relative operating-cost loss")
     ap.add_argument("--load", default=None,
                     help="skip training and load a saved state_dict")
     args = ap.parse_args()
@@ -738,18 +894,28 @@ def main() -> int:
                          stride=args.stride, log=log)
     log(f"[o5] test set : {d_te.n_samples} samples (held-out scenarios AND rates)")
 
+    cond_dim = 0 if args.no_cond else n_wells
     if args.load:
+        sd = torch.load(args.load, map_location="cpu")
+        has_cond = any(k.startswith("embed.") for k in sd)
         model = FNO2d(d_tr.x.shape[1], d_tr.y.shape[1], width=args.width,
-                      layers=args.layers)
-        model.load_state_dict(torch.load(args.load, map_location="cpu"))
+                      layers=args.layers, cond_dim=n_wells if has_cond else 0,
+                      rank=args.rank, pool=args.pool)
+        model.load_state_dict(sd)
         model.eval()
+        cond_dim = n_wells if has_cond else 0
         hist = {"epoch": [], "train": [], "val": []}
         train_s = 0.0
-        log(f"[o5] loaded {args.load} (training skipped)")
+        log(f"[o5] loaded {args.load} (training skipped, cond={cond_dim})")
     else:
         t0 = time.time()
-        model, hist = train_surrogate(d_tr, epochs=args.epochs, width=args.width,
-                                      layers=args.layers, log=log)
+        model, hist = train_surrogate(
+            d_tr, epochs=args.epochs, width=args.width, layers=args.layers,
+            lam_mass=args.lam_mass, lam_rel=args.lam_rel,
+            lam_records=args.lam_records, lam_cost=args.lam_cost,
+            cost=cost, grid=grid,
+            cond_dim=None if cond_dim > 0 else 0, rank=args.rank,
+            pool=args.pool, log=log)
         train_s = time.time() - t0
         log(f"[o5] trained {args.epochs} epochs in {train_s:.0f}s")
 
@@ -777,22 +943,25 @@ def main() -> int:
     log(f"[o5] speed: {t_sur * 1e3:.1f} ms/sample vs FV {t_fv * 1e3:.1f} ms "
         f"= {t_fv / max(t_sur, 1e-9):.1f}x (gate 100x)")
 
-    opt = surrogate_optimize(
-        model, d_tr, cost, q_max, Q_max, iters=args.opt_iters,
-        rho_g=float(cfg["optim"]["rho_g"]), rho_h=float(cfg["optim"]["rho_h"]),
-        alpha=alpha, alpha_h=alpha_h, grid=grid, log=log,
-    )
-    log(f"[o5] surrogate optimum: sum q {opt['sum_q']:.2f} m3/d, obj {opt['objective']:.6g}")
-
-    arch = Archive(grid, aq, wells, scen_tr, fwd)
-    t = time.time()
-    ev = evaluate_archive(arch, opt["q"], cost)
-    fv_s = time.time() - t
-    log(f"[o5] FV check: mean J {ev.mean_J:.6g}, reliability {ev.reliability:.4f}, "
-        f"{fv_s:.1f}s")
-    J_opt_sur = float(opt["objective"])
-    log(f"[o5] surrogate said {J_opt_sur:.6g}; FV says {ev.mean_J:.6g} "
-        f"(gap {abs(J_opt_sur - ev.mean_J) / ev.mean_J * 100:.2f}%)")
+    opt = None
+    ev = None
+    fv_s = None
+    if args.opt_iters > 0:
+        opt = surrogate_optimize(
+            model, d_tr, cost, q_max, Q_max, iters=args.opt_iters,
+            rho_g=float(cfg["optim"]["rho_g"]), rho_h=float(cfg["optim"]["rho_h"]),
+            alpha=alpha, alpha_h=alpha_h, grid=grid, log=log,
+        )
+        log(f"[o5] surrogate optimum: sum q {opt['sum_q']:.2f} m3/d, obj {opt['objective']:.6g}")
+        arch = Archive(grid, aq, wells, scen_tr, fwd)
+        t = time.time()
+        ev = evaluate_archive(arch, opt["q"], cost)
+        fv_s = time.time() - t
+        log(f"[o5] FV check: mean J {ev.mean_J:.6g}, reliability {ev.reliability:.4f}, "
+            f"{fv_s:.1f}s")
+        J_opt_sur = float(opt["objective"])
+        log(f"[o5] surrogate said {J_opt_sur:.6g}; FV says {ev.mean_J:.6g} "
+            f"(gap {abs(J_opt_sur - ev.mean_J) / ev.mean_J * 100:.2f}%)")
 
     out = Path(args.out)
     (out / "fno").mkdir(parents=True, exist_ok=True)
@@ -800,15 +969,20 @@ def main() -> int:
     report = {
         "config": str(args.config), "grid": [grid.nx, grid.ny], "stride": args.stride,
         "epochs": args.epochs, "width": args.width, "layers": args.layers,
+        "cond_dim": cond_dim, "rank": args.rank, "pool": args.pool,
+        "lam_rel": args.lam_rel, "lam_records": args.lam_records,
+        "lam_cost": args.lam_cost, "modes": [12, 8],
         "train_samples": d_tr.n_samples, "test_samples": d_te.n_samples,
         "train_seconds": round(train_s, 1),
         "gate": rep,
         "speed": {"surrogate_ms": round(t_sur * 1e3, 2), "fv_ms": round(t_fv * 1e3, 2),
                   "speedup": round(t_fv / max(t_sur, 1e-9), 1)},
-        "surrogate_opt": {"sum_q": opt["sum_q"], "q": [float(x) for x in opt["q"]],
-                          "objective": opt["objective"]},
-        "fv_check": {"mean_J": ev.mean_J, "reliability": ev.reliability,
-                     "seconds": round(fv_s, 2)},
+        "surrogate_opt": (None if opt is None else
+                          {"sum_q": opt["sum_q"], "q": [float(x) for x in opt["q"]],
+                           "objective": opt["objective"]}),
+        "fv_check": (None if ev is None else
+                     {"mean_J": ev.mean_J, "reliability": ev.reliability,
+                      "seconds": round(fv_s, 2)}),
         "history": {k: (v[-1] if v else None) for k, v in hist.items()},
     }
     (out / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")

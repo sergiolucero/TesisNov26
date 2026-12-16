@@ -244,8 +244,9 @@ FNO, original (constant inputs) & 1-D operator &
 rel $L^2$ $0.973$; output spatial std $\approx2\times10^{-10}$ &
 structurally incapable; fixed \\
 FNO surrogate, stage O-5 & 2-D transport &
-field $4.10$ (req $\le0.05$); cost error $0.198$ (req $\le0.02$); speedup
-$15.7\times$ (req $\ge100\times$) & \textbf{O3 and O6 failed} \\
+rate-conditioned: field $0.443$--$0.502$ (req $\le0.05$); cost error
+$0.068$--$0.089$ (req $\le0.02$); speedup $\sim25\times$
+(req $\ge100\times$) & \textbf{O3 and O6 failed} \\
 PINN & 3-D stochastic solver & not run & no result; certificates from FV \\
 \bottomrule
 \end{tabularx}
@@ -262,29 +263,33 @@ standard deviation $\approx2\times10^{-10}$, profile-only relative $L^2$ equal
 to $1.000$). Appending the normalized coordinates $(\xi,\tau)$ as input channels
 removed the defect, and the corrected operator reaches a five-seed median
 $1.99\times10^{-2}$ at 250 epochs, 11 times better than the mean-field
-baseline $0.221$. Third, and decisive for the stochastic solver, the
-two-dimensional FNO surrogate of stage O-5 failed its gate:
+baseline $0.221$. Third, and decisive for the stochastic solver, the two-dimensional FNO
+surrogate of stage O-5 failed its gate.  Two rate-conditioned refinements
+improved the architecture substantially but did not pass it:
 
 \begin{table}[t]
 \centering
 \caption{Stage O-5 operator gate on the two-dimensional benchmark. Train: 20
-scenarios $\times$ 31 rate vectors $=620$ forward solves (118\,s of FV). Test:
-6 different scenarios $\times$ 27 different rate vectors $=162$ samples.
-Surrogate: 110 epochs, width 32, 4 spectral layers, modes $12\times8$, about
-2\,h on CPU; validation loss $0.134\to0.0447$ and still falling. Source:
+scenarios $\times$ 31 rate vectors $=620$ forward solves ($110$--$118$\,s of
+FV). Test: 6 different scenarios $\times$ 27 different rate vectors $=162$
+samples. Flat: width 32, 4 layers, no rate conditioning. Conditioned A/C: width
+16, 2 layers, rank-4 spectral hypernetwork + FiLM on the rate vector, modes
+$12\times8$; A trains 120 epochs with $\lambda_{\rm rel}=0.5$ and
+$\lambda_{\rm rec}=0.2$, C trains 100 epochs with $\lambda_{\rm rel}=2$,
+$\lambda_{\rm rec}=0.5$ and $\lambda_{\rm cost}=0.5$. Source:
 \texttt{DOCS/surrogate.md}.}
 \label{tab:o5gate}
 \footnotesize
-\begin{tabular}{@{}llll@{}}
+\begin{tabular}{@{}lrrrrl@{}}
 \toprule
-quantity (gate) & requirement & measured & pass \\
+quantity (gate) & requirement & flat & cond.\ A & cond.\ C & pass \\
 \midrule
-field relative $L^2$ (final field) & $\le0.05$ & $4.10$ & no \\
-mean cost error & $\le0.02$ & $0.198$ & no \\
-cleanup-time error & $\le0.05$ & $0.0012$ & yes (coarse) \\
-compliance-probability error & $\le0.01$ & $0.000$ & yes (coarse) \\
-surrogate speedup & $\ge100\times$ & $15.7\times$ & no \\
-head margin error (not a gate item) & --- & $0.081$\,m & --- \\
+field relative $L^2$ (final field) & $\le0.05$ & $4.10$ & $0.443$ & $0.502$ & no \\
+mean cost error & $\le0.02$ & $0.198$ & $0.0886$ & $0.0681$ & no \\
+cleanup-time error & $\le0.05$ & $0.0012$ & $0.000$ & $0.000$ & yes (coarse) \\
+compliance-probability error & $\le0.01$ & $0.000$ & $0.000$ & $0.000$ & yes (coarse) \\
+surrogate speedup & $\ge100\times$ & $15.7\times$ & $24.8\times$ & $26.9\times$ & no \\
+head margin error (not a gate item) & --- & $0.081$\,m & $0.132$\,m & $0.068$\,m & --- \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -294,27 +299,50 @@ of quality. The compliance-probability error is exactly zero because the
 surrogate and the finite-volume solver agree on every sample: both score
 $p=0.9630$, the same six of 162 test samples violate and the same 156 do not.
 That is one draw of the tail of resolution $1/162=0.6\%$, so a surrogate that
-missed one violation would still read $0.6\%$. The cleanup-time error of
-$0.12\%$ is relative to cleanup times of thousands of days and therefore a
-fraction of the $182.5$\,d recording interval. The two failing rows carry the
-decision: a cost error of $20\%$ is induced by a field error of $4.10$, and the
-error becomes decision error through the squared hinge of \eqref{eq:hinge}. The
-surrogate-optimised policy is a practical warning: automatic differentiation
-through the surrogate drives every well to the capacity cap
-($\sum q=200$~\mthree) with an objective of $7.29\times10^7$ because a four-fold
-field error is amplified by $\rho_g=10^6$; re-scored with the finite-volume
-model, that policy is perfectly reliable ($1.000$) and $70\%$ more expensive
-(mean $J=1.095\times10^6$ against $6.45\times10^5$ for the certified
-$M_{\text{train}}=64$ policy). It is safe by luck, not by skill.
+missed one violation would still read $0.6\%$. The cleanup-time error is
+relative to cleanup times of thousands of days and therefore below the
+$182.5$\,d recording interval.
+
+Rate conditioning fixes the architecture, not yet the accuracy.  Giving the rate
+vector its own embedding that feeds rank-4 additive spectral bases and a FiLM
+modulation, plus decision-aligned losses on the final field, the extracted
+records and the operating cost, improves the field error about nine-fold
+($4.10\to0.443$--$0.502$) and the cost error 2.2--2.9-fold
+($0.198\to0.0681$--$0.0886$). Conditioned C buys the lower cost error and the
+better head margin at a slight loss of global field norm. The remaining field
+error is concentrated on the plume: cells with true $C\ge10$ carry 70.5\% of the
+squared error and $1\le C<10$ another 27.8\%, while background cells contribute
+almost nothing; per-sample relative errors are skewed by flushed-plume samples.
+Mean predicted cost is within 0.25\% of the true mean, but its per-sample
+scatter is 8.9\%, and the compliance variable $G$ tracks the finite-volume
+value with correlation 0.895 and MAE 0.35\,mg/L.  The accuracy gates are still
+missed by an order of magnitude on field and by 3.4--4.4-fold on cost.
+
+Decision usefulness improved with the architecture.  The flat surrogate, driven
+by the differentiable program of Eq.~\eqref{eq:hinge}, returned every well open
+and $\sum_i q_i=Q_{\max}=200$~\mthree\ at objective $7.29\times10^{7}$ because
+it believed the constraint was violated everywhere. Re-scored with the
+finite-volume model that policy had mean cost $1.095\times10^{6}$ and
+reliability $1.0000$: perfectly reliable, and 92\% more expensive than the
+conditioned policy on the same 20-scenario training archive.  The conditioned
+surrogate returns $\sum_i q_i=56.42$~\mthree\ (well~6 at $48.07$, well~3 at
+$4.69$), surrogate objective $4.946\times10^{5}$, which the finite-volume model
+re-scores at mean $J=5.709\times10^{5}$ with reliability $1.0000$ in $2.45$\,s,
+a 13.4\% surrogate-to-FV gap. It is no longer a catastrophic decision error,
+but it still needs FV validation; this remains a failed gate, not a certified
+surrogate policy.
 
 The speedup gate has a simple arithmetic that is worth stating because it
-identifies what a surrogate has to beat: the median surrogate call is
-$13.2$\,ms, so $100\times$ requires a forward model that costs at least
-$1.32$\,s per scenario. The two-dimensional $0.15$\,s solve cannot ever show
-this ratio; the three-dimensional boxes, at $93$--$129$\,s per 64-scenario
-archive even batched on a GPU, are where the ratio can be earned. The surrogate's
-business case is set by the cost of the forward model it replaces, while its
-acceptance is set by the accuracy gates it must pass.
+identifies what a surrogate has to beat.  The conditioned model calls at
+$4.5$--$8.8$\,ms per sample against $111$--$237$\,ms for the finite-volume
+solve on the $80\times40$ grid ($25$--$27\times$); the original flat best-of-three
+was $13.2$\,ms against $206.6$\,ms ($15.7\times$).  The gate asks for $100\times$:
+even a $4.5$\,ms call requires a forward model of at least $0.45$\,s per
+scenario, while the 2D solve is $\sim0.15$\,s.  The two-dimensional solve cannot
+ever show this ratio; the three-dimensional boxes, at $93$--$129$\,s per
+64-scenario archive even batched on a GPU, are where the ratio can be earned.
+The surrogate's business case is set by the cost of the forward model it
+replaces, while its acceptance is set by the accuracy gates it must pass.
 
 \subsection{Computational budget}
 \label{sec:pinn-compute}

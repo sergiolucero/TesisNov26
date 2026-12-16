@@ -416,21 +416,24 @@ affordable sample sizes.
 \toprule
 quantity & measured & gate \\
 \midrule
-field relative $L_2$ & 4.10 & $\le0.05$ \\
-mean cost error & 0.198 & $\le0.02$ \\
-cleanup-time error & 0.0012 & $\le0.05$ \\
+field relative $L_2$ & 0.44--0.50 & $\le0.05$ \\
+mean cost error & 0.068--0.089 & $\le0.02$ \\
+cleanup-time error & 0.000 & $\le0.05$ \\
 compliance-prob.\ error & 0.000 & $\le0.01$ \\
-speedup & $15.7\times$ & $\ge100\times$ \\
+speedup & $\sim25\times$ & $\ge100\times$ \\
 \bottomrule
 \end{tabular}
 \vspace{1mm}
 \begin{itemize}
-\item Trained 110 epochs on CPU (val loss $0.134\to0.0447$, still falling);
+\item Rate-conditioned FNO (rank-4 hypernetwork + FiLM) with decision losses;
 test $6$ scenarios $\times27$ rate vectors $=162$ samples, $0.6\%$ resolution.
+Flat baseline measured $4.10$ / $0.198$ / $15.7\times$; conditioning improves
+field $\sim9\times$ and cost $2.2$--$2.9\times$ but still fails O3/O6.
 \item The two passes are coarse: both surrogate and FV score $0.9630$ (same
-6/162 violate). The 20\% cost error is the decision-relevant failure; the
-surrogate-optimised policy is ``safe by luck'' (sum $q=200$, 70\% dearer under
-FV).
+6/162 violate). The flat surrogate-optimised policy was ``safe by luck''
+(sum $q=200$, 92\% dearer under FV); the conditioned one is plausible
+(sum $q=56.42$, FV $J=5.71\times10^5$, rel.\ 1.000, 13.4\% gap) but still
+needs FV validation.
 \end{itemize}
 \column{0.52\textwidth}
 \scriptsize
@@ -617,7 +620,7 @@ shifts.
 ($64\times32\times16$), and has no analytical shape gate.
 \item Tail statistics are not resolvable at affordable $M$ (a tail to a few
 tenths needs thousands of scenarios).
-\item The FNO surrogate failed O-3/O-6: field $L_2$ $4.10$ vs $\le0.05$.
+\item The FNO surrogate failed O-3/O-6: field $L_2$ $0.44$--$0.50$ vs $\le0.05$, speed $\sim25\times$ vs $\ge100\times$.
 \item The adjoint exists; the search does not use it yet --- the wall is the
 search, not the solver.
 \item Open: shifted-prior re-optimisation; the level-3 2001 twin was

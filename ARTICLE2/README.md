@@ -12,7 +12,7 @@ make check    # build + fail on undefined refs/citations or overfull hbox > 10pt
 make clean
 ```
 
-The compiled draft is committed as `article.pdf` (40 pages).
+The compiled draft is committed as `article.pdf` (42 pages).
 
 ## What is here
 
